@@ -11,9 +11,9 @@ Alexandria examines that distinction in a system that never overwrites its own h
 
 Keeping everything, however, is not the same as being able to use everything. On a one-dimensional tape, the reader advances at least as fast as the tape grows. The part still capable of affecting the next decision stays bounded for each finite seed. Give the same reader a grid, and inserting a column changes the width of *every* row. The next flat address can now fall back into a row already crossed. The past has not been overwritten, but the geometry has changed how the reader meets it.
 
-That is **Alexandria**: a deterministic rewriting system for studying the relationship between preserved structure, dimensionality and computation. Its executions can be reversed using the resulting state and an ordered splice log. The Rust implementation explores the system; the Lean proofs establish specific properties of mathematical models of its rules.
+**Alexandria** is a deterministic rewriting system for studying the relationship between preserved structure, dimensionality and computation. Its executions can be reversed using the resulting state and an ordered splice log. The Rust implementation explores the system; the Lean proofs establish specific properties of mathematical models of its rules.
 
-The distinction appears in a single bit: the parity of the glyph read before its instruction runs. In one dimension, every finite seed either halts or eventually repeats its read stream. In two, the following four-glyph seed runs forever and reads an odd-valued glyph precisely at ticks $4,9,16,25,\ldots$:
+The examples below use one bit from each read: the parity of the glyph's valence. In one dimension, every finite seed either halts or eventually repeats its read stream. In two dimensions, the following four-glyph seed runs forever and reads an odd-valued glyph at ticks $4,9,16,25,\ldots$:
 
 ```text
   34   895
@@ -22,34 +22,31 @@ The distinction appears in a single bit: the parity of the glyph read before its
 
 The marker is read at tick 4 and inserts a column. At tick 5, the reader's flat address has increased, but its row has moved backwards; it meets a trigger that shifts the marker down. The same interaction recurs at the next square. The [construction](#ivb-square-number-sequence) derives the sequence rather than supplying it to the engine.
 
-This is a separation between the *read streams* of these models, not a proof of universal computation. A separate [3D seed](#ive-codex-and-higher-dimensional-embeddings) grows its logical volume cubically, attaining the optimal leading constant for its initial side-length sum. The [1D census](#iii-exhaustive-1d-census) classifies all **9,768,750** one- and two-glyph seeds, while the [Rust experiment](examples/folio_squares.rs) checks the square stream for **1,000,000 reads** in both 2D and 3D. The formal models, the engine and the sampled catalog are related, but they are not interchangeable evidence.
+The 1D and 2D models differ in this read stream, but neither result proves universal computation. A separate [3D seed](#ive-codex-and-higher-dimensional-embeddings) grows its logical volume cubically and reaches the optimal leading constant for its initial side-length sum. The [1D census](#iii-exhaustive-1d-census) classifies all **9,768,750** one- and two-glyph seeds, while the [Rust experiment](examples/folio_squares.rs) checks the square stream through **1,000,000 reads** in both 2D and 3D. The formal models, the engine and the sampled catalog provide related evidence; they are not interchangeable.
 
 ### Library
 
-[Master catalog](ATLAS.md) · [1D alphabet](library/wing_1d_scroll/ALPHABET.md)
+The generated library provides three levels of navigation:
 
-[Scroll shelves](library/wing_1d_scroll/) · [Folio catalog](library/wing_2d_folio/TOP_FOLIOS.md) · [Codex catalog](library/wing_3d_codex/TOP_CODICES.md)
+- [Master catalog](ATLAS.md) summarizes all three model families and links to their catalogs.
+- [The 1D glyph alphabet](library/wing_1d_scroll/ALPHABET.md) lists all 3,125 Scroll glyphs and their decoded instructions.
+- [Scroll shelves](library/wing_1d_scroll/) group 1D runs by measured behavior. Each Scroll page shows the seed, decoded tape, execution preview and links to neighboring entries.
+- [Folio catalog](library/wing_2d_folio/TOP_FOLIOS.md) and [Codex catalog](library/wing_3d_codex/TOP_CODICES.md) contain selected 2D and 3D sampled runs.
 
-These Scrolls link to their decoded instructions, tape previews and neighboring Books.
+Three small 1D seeds give examples of the behavior: [`110`](library/wing_1d_scroll/shelf_7_synthesis_crystals/book_110.md) produces `221, 110` and halts; [`114`](library/wing_1d_scroll/shelf_1_3d_volumes/book_114.md) produces `229, 344, 459, …` and repeats pairs; [`120`](library/wing_1d_scroll/shelf_3_reader_hotspots/book_120.md) produces `241, 362, 483, …` and visits all 3,125 glyphs. Follow a Scroll page's **Next** link to browse an execution by adjacency.
 
-| Seed | First glyphs on the resulting tape | Shelf |
-|---|---|---|
-| [`110`](library/wing_1d_scroll/shelf_7_synthesis_crystals/book_110.md) | `221, 110` · halts | [Synthesis crystals](library/wing_1d_scroll/shelf_7_synthesis_crystals/) |
-| [`114`](library/wing_1d_scroll/shelf_1_3d_volumes/book_114.md) | `229, 344, 459, …` · repeats pairs | [Graph volumes](library/wing_1d_scroll/shelf_1_3d_volumes/) |
-| [`120`](library/wing_1d_scroll/shelf_3_reader_hotspots/book_120.md) | `241, 362, 483, …` · visits all 3,125 glyphs | [Reader hotspots](library/wing_1d_scroll/shelf_3_reader_hotspots/) |
-
-Start at [`114`](library/wing_1d_scroll/shelf_1_3d_volumes/book_114.md) and follow **Next** through the Scrolls. The Atlas samples each shelf. The Folio and Codex catalogs each show 250 runs; both are historical snapshots predating the correction to always-passing representatives.
+The Folio and Codex catalogs are historical snapshots containing 250 runs each. They predate the canonical representation for always-passing glyphs, so rebuilding the library can change the sampled entries and computed rankings.
 
 ## Contents
 
-**The system.** Begin with the rule, then follow what a finite seed can do.
+The rule and the dynamics:
 
 - [**I. Transition model**](#i-transition-model): glyphs, gates, insertion and reversal
 - [**II. One-dimensional dynamics**](#ii-one-dimensional-dynamics): the finite frontier and the `120` orbit
 - [**III. Exhaustive 1D census**](#iii-exhaustive-1d-census): every one- and two-glyph seed
-- [**IV. Higher-dimensional dynamics**](#iv-higher-dimensional-dynamics): [the square stream](#ivb-square-number-sequence), [the 3D cycle](#ive-codex-and-higher-dimensional-embeddings), [growth bounds](#ivf-extremal-volume-growth) and [the row-only boundary](#ivh-row-only-runs-are-pushdown-runs)
+- [**IV. Higher-dimensional dynamics**](#iv-higher-dimensional-dynamics): [the square stream](#ivb-square-number-sequence), [the 3D cycle](#ive-codex-and-higher-dimensional-embeddings), [growth bounds](#ivf-maximum-volume-growth) and [the row-only boundary](#ivh-row-only-runs-are-pushdown-runs)
 
-**The investigations.** What the catalog contains, what its measurements say, and where the model sits among related work.
+The catalog and related work:
 
 - [**V. Empirical evaluation**](#v-empirical-evaluation): sequence coverage, prediction controls and search
 - [**VI. Library construction and indexing**](#vi-library-construction-and-indexing): reproduction, CLI and catalog limits
@@ -67,6 +64,17 @@ In one dimension, a glyph is an integer from 0 to 3,124. Read its five base-5 di
 $$x = v + 5g + 25a + 125o + 625\omega.$$
 
 The reader compares the current valence $v$ with the preceding valence $u$. At the left boundary the current glyph is its own neighbor. Both registers, `last_pass` and `last_fail`, start at the first glyph.
+
+```mermaid
+flowchart LR
+    R["Read glyph x"] --> D["Decode gate g"]
+    D --> C{"Compare v with neighbor u"}
+    C -->|Pass| P["Save x in last_pass"]
+    C -->|Fail| F["Synthesize y and insert at clamped offset"]
+    F --> X["Save x in last_fail"]
+    P --> N["Advance reader by one"]
+    X --> N
+```
 
 | Digit | Gate $g$: pass when… | Action $a$: on failure, insert… |
 |---:|---|---|
@@ -204,7 +212,7 @@ The two Rust engines also differ in action 4. With $c=(x+b+\omega+1)\bmod3125$, 
 
 ### IV.B. Square-number sequence
 
-Growth alone is insufficient evidence of a difference in behavior. The Scroll beginning with `120` grows forever while reading a constant. A stronger test is to exhibit a sequence of reads that no Scroll can sustain.
+Growth alone does not distinguish the models. A Scroll beginning with `120` grows forever while reading a constant. The comparison is more specific when the Folio produces a read sequence that no Scroll can sustain.
 
 Consider this Folio, with rows and columns numbered from zero:
 
@@ -236,7 +244,7 @@ At tick $t$ the flat address is $t$. With current width $w$, the reader is at $(
 | 9 | `(3,0)` | 6436 | Insert a column of `895` at 2 | 4 × 4 |
 | 10 | `(2,2)` | 895 | Insert a blank row at 3 | 5 × 4 |
 
-The decisive transition is **4 to 5**. The flat address increases, but the reader moves from row 2 back to row 1. Without the width change, address 5 would have been `(2,1)`, a blank. Instead it lands on the newly inserted trigger. That trigger moves the original marker down one row.
+At ticks 4 to 5, the flat address increases, but the reader moves from row 2 back to row 1. Without the width change, address 5 would have been `(2,1)`, a blank. Instead it lands on the newly inserted trigger. That trigger moves the original marker down one row.
 
 ### IV.C. Nontermination and aperiodicity
 
@@ -258,7 +266,7 @@ $$ (x_t\bmod 5)\bmod 2 = 1 \quad\Longleftrightarrow\quad t=n^2\text{ for some in
 
 Suppose a positive period $p$ held from some point onward. Choose a square beyond that point with $2n+1>p$. Then $n^2+p$ falls strictly between consecutive squares, so its bit is `0` while the bit at $n^2$ is `1`. This contradicts periodicity.
 
-**The separation concerns the same observation in both dimensions.** It does not compare the final contents of a tape with a time series from a grid. In 1D, `periodic_read` applies to any fixed function of the glyph, including valence parity. In 2D, the parity alone already rules out eventual repetition.
+This result uses the same observation in both dimensions: it does not compare the final contents of a tape with a time series from a grid. In 1D, `periodic_read` applies to any fixed function of the glyph, including valence parity. In 2D, the parity alone rules out eventual repetition.
 
 - **All ticks.** [Folio.lean](proofs/Folio.lean) models the three glyphs as tiles on a dense grid. It proves the invariant (`ready`), continued availability of a cell (`never_halts`), the exact marker times (`square_stream`), and `not_eventually_periodic`. The proof specializes the gates and copy actions to these tiles. It does not verify the Rust decoder or sparse storage.
 - **First million ticks.** [The Rust experiment](examples/folio_squares.rs) runs the ordinary sparse Folio once. Its observer checks every glyph: `6436` at the specified squares, `895` at tick 1 and one tick after each marker, `34` otherwise. It counts **998 markers**, checks the final shape **1,001 × 1,000**, then reverses the run and checks all four seed cells.
@@ -298,11 +306,11 @@ The separate seed `[31321, 802934, 125300, 0, 0, 0, 0, 0]` begins as a $2\times2
 
 The [Rust regression](examples/codex_growth.rs) independently checks every read, splice axis, and insertion index through 10,000 reads, then reverses the run. It reaches shape `[3335, 3336, 3334]`, or **37,092,617,040 logical cells**. This is not a claim about allocated memory: the Rust `Book` stores the large volume sparsely. The Lean proof covers its dense mathematical model, not the Rust implementation.
 
-### IV.F. Extremal volume growth
+### IV.F. Maximum volume growth
 
 The embedding leaves the extra axes fixed. A separate construction measures the effect of expanding them.
 
-**Claim.** Fix the initial **cell count** $N\ge1$, not the side length. Allow any rectangular seed of that volume. For $D\ge2$ and $0\le t\le N$, write $t=q(D-1)+r$ with $0\le r<D-1$. The exact maximum number of cells after $t$ ticks is
+Fix the initial **cell count** $N\ge1$, not the side length. Allow any rectangular seed of that volume. For $D\ge2$ and $0\le t\le N$, write $t=q(D-1)+r$ with $0\le r<D-1$. The exact maximum number of cells after $t$ ticks is
 
 $$V_D(N,t)=N(q+2)^r(q+1)^{D-1-r}.$$
 
@@ -386,7 +394,7 @@ The tested family has a threshold, but the $d\ge1$ side is absorbing: it does no
 
 #### IV.H.3. Writing a Boolean circuit into a Folio
 
-The key to a writable bit is to keep the *address* fixed relative to an instruction, not to a column number. Put the current value immediately to the left of the instruction. Insert a new column between them and the old value survives, but the next instruction in that same seed column sees the replacement.
+A writable bit can keep the *address* fixed relative to an instruction rather than to a column number. Put the current value immediately to the left of the instruction. Insert a new column between them and the old value survives, but the next instruction in that same seed column sees the replacement.
 
 The [circuit example](examples/folio_circuit.rs) uses three glyphs: `190`, `192` and `194`. Their valences are 0, 2 and 4, representing false, true and an empty slot. All three pass vertical parity on this even-valued grid. Horizontal contrast gives the instruction its two cases:
 
@@ -426,7 +434,7 @@ For state $v=1,2,3$, encode a queued destination as `[letter, 1560+v, 1550+v]` a
 
 **These queues do not refill.** Only finitely many one-shot entries can fire, and a run using only the permanent transitions follows a three-state map.
 
-**A separate construction refills one slot.** Start with three rows of `[4, 4, 4]` and one of `[1211, 8129, 889]`. At tick 10, `8129` copies `1211` two columns ahead, to column 3. The wrap lands on that new column one row up. At tick 11 it synthesizes a row of `3635`, disabling the producer. At tick 19 the **inserted** `1211` fires against `889` and writes `3313` before itself. At tick 23 that new glyph restores `8129` from `last_fail` as the control row. The producer fires again at tick 26.
+A second construction refills one slot. Start with three rows of `[4, 4, 4]` and one of `[1211, 8129, 889]`. At tick 10, `8129` copies `1211` two columns ahead, to column 3. The wrap lands on that new column one row up. At tick 11 it synthesizes a row of `3635`, disabling the producer. At tick 19 the **inserted** `1211` fires against `889` and writes `3313` before itself. At tick 23 that new glyph restores `8129` from `last_fail` as the control row. The producer fires again at tick 26.
 
 The [test](examples/folio_dispatch.rs) checks 16 cycles and reverses them. Each cycle leaves another `3313, 1211` pair behind, but only one instruction is pending at a time. This does not yet replenish the dispatcher's queues.
 
@@ -436,7 +444,7 @@ An attempt to combine the rescan with bit-dependent writing replaces the second 
 
 There is a separate limitation on counters built from *persistent seed markers*. [`Universal.lean`](proofs/Universal.lean) proves that insertion never decreases the distance between two seed cells along an axis, nor the distance from a seed cell to that axis's far boundary. Thus the rows below one such marker, or the spacing between two of them, cannot be incremented and decremented as ordinary counters. This does not rule out encodings using newly inserted cells, other geometric relationships, or a different simulation altogether.
 
-**A proposed two-generation synthesis cycle cannot work.** In 2D, when the current ID is below 78,125, synthesis adds between 1 and 3,125 modulo 78,125, regardless of the back neighbor. [`Generational.lean`](proofs/Generational.lean) proves in a natural-number model that one to 24 consecutive synthesis operations cannot return to the starting glyph, even with different neighbors. This rules out the proposed alternating pair of synthesized lineage symbols; it does not rule out longer cycles, copied glyphs, or generational computation in general. A [Rust regression](src/universal.rs) checks the arithmetic on examples and reverses a two-splice engine run. The Lean model is not formally linked to Rust; larger raw IDs can cause Rust's addition to wrap.
+**A two-generation synthesis cycle is excluded.** In 2D, when the current ID is below 78,125, synthesis adds between 1 and 3,125 modulo 78,125, regardless of the back neighbor. [`Generational.lean`](proofs/Generational.lean) proves in a natural-number model that one to 24 consecutive synthesis operations cannot return to the starting glyph, even with different neighbors. This excludes an alternating pair of synthesized lineage symbols; it does not exclude longer cycles, copied glyphs, or other forms of generational computation. A [Rust regression](src/universal.rs) checks the arithmetic on examples and reverses a two-splice engine run. The Lean model is not formally linked to Rust; larger raw IDs can cause Rust's addition to wrap.
 
 No construction of a counter machine, tag system, or two-stack machine exists here. Sweeping small seeds cannot settle the question. A $2\times2$ Folio restricted to $o_1=0$ already has about $6\times10^{16}$ seeds, and no finite run shows either universality or its absence.
 
@@ -477,7 +485,7 @@ The [benchmark](examples/benchmarks.rs) scores each distinct **complete** center
 | 16 | All 35 | **24** | **24** | 9 |
 | 16 | 25 answered | **24** | 21 | 9 |
 
-At 16 bits the index answers 25 of 35 cases and gets 24 right. Repetition gets 21 of those same 25 right, then recovers three more among the ten abstentions. **Across all targets, the index loses at 12 bits and ties at 16.** The enrichment in prefix coverage does not establish a general prediction advantage.
+At 16 bits the index answers 25 of 35 cases and gets 24 right. Repetition gets 21 of those same 25 right, then recovers three more among the ten abstentions. Across all targets, the index is less accurate at 12 bits and reaches the repetition baseline at 16 bits. Prefix coverage alone does not establish a general prediction advantage.
 
 ### V.C. Composition and inverse search
 
