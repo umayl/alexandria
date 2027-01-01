@@ -7,7 +7,14 @@
 //! top four entries. The rest of the state is finite: the row above, the current row, the column,
 //! and both registers. `RowOnlyFolio` is that pushdown machine. Reachability is decidable for
 //! pushdown systems, so a run that never inserts a column cannot be universal. The same argument
-//! also decides whether a run ever inserts its first column.
+//! also decides whether a run ever inserts its first column. `proofs/RowOnly.lean` proves the
+//! stack bound for a model of one step.
+//!
+//! Approach 2 (column insertions) stays open. The reader's flat address equals the tick, so a
+//! column inserted at (r, c) sends the next read to column c + 1 - r of the same row, or into the
+//! tail of earlier rows when c + 1 < r. Without the wrap, a right-side insertion made under
+//! stable conditions traps the reader forever (tested below, not proven). With the wrap it is
+//! productive: the proven square seed relies on it.
 
 use crate::hyper::{fast_gate_pass, splice_fill, HyperGlyph};
 
@@ -181,5 +188,53 @@ mod tests {
             }
         }
         assert!(rows_inserted > 1000 && halted > 100 && left_regime > 100, "{rows_inserted} {halted} {left_regime}");
+    }
+
+    /// Reader coordinates per tick, rebuilt from the splice log: the flat address equals the tick.
+    fn reader_path(shape: [usize; 2], book: &Folio, ticks: usize) -> Vec<(usize, usize)> {
+        let mut width = shape[1];
+        let mut log = book.deltas.iter().peekable();
+        (0..ticks)
+            .map(|t| {
+                while let Some(d) = log.next_if(|d| d.tick < t) {
+                    width += usize::from(d.axis == 1);
+                }
+                (t / width, t % width)
+            })
+            .collect()
+    }
+
+    /// A cell at (r, c), r >= 1, c + 1 >= r, that fails horizontally and inserts right of itself
+    /// moves the reader back to column c + 1 - r of the same row. If every splice since the reader
+    /// entered row r came from row r and kept it in place, those cells already passed with the
+    /// same neighbors, so the cell fails again forever.
+    #[test]
+    fn right_column_insertion_without_wrap_traps_the_reader() {
+        let mut rng = XorShift(0x2545_F491_4F6C_DD1D);
+        let alpha = HyperGlyph::<2>::alphabet_size();
+        let mut trapped = 0;
+        for _ in 0..5_000 {
+            let shape = [1 + rng.below(4) as usize, 1 + rng.below(4) as usize];
+            let cells: Vec<u64> = (0..shape[0] * shape[1]).map(|_| rng.below(alpha)).collect();
+            let mut book = Folio::new(shape, cells.clone());
+            let (ticks, halted) = book.run(400);
+            let path = reader_path(shape, &book, ticks);
+            let Some(d) = book.deltas.iter().find(|d| d.axis == 1 && d.insert_idx > path[d.tick].1 && path[d.tick].0 >= 1) else {
+                continue;
+            };
+            let (r, c) = path[d.tick];
+            if c + 1 < r {
+                continue;
+            }
+            let entered = (0..=d.tick).rev().find(|&t| path[t] == (r, 0)).unwrap();
+            let mut since = book.deltas.iter().filter(|e| (entered..d.tick).contains(&e.tick));
+            if since.any(|e| path[e.tick].0 != r || (e.axis == 0 && e.insert_idx <= r)) {
+                continue;
+            }
+            assert!(!halted, "{shape:?} {cells:?}");
+            assert!(path[d.tick + 1..].iter().all(|&(i, j)| i == r && j + r > c && j <= c), "{shape:?} {cells:?}");
+            trapped += 1;
+        }
+        assert!(trapped > 500, "{trapped}");
     }
 }

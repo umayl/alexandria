@@ -3,268 +3,462 @@
 
 # Alexandria
 
-*"God does not play dice with the universe."* — Albert Einstein
+*God does not play dice with the universe.* — After [Albert Einstein, letter to Max Born, 4 December 1926](https://physicstoday.aip.org/letters/albert-einstein-to-max-born-1)
 
-Probabilistic models treat uncertainty as an irreducible feature of nature, yet every simulation of a probabilistic model is executed by deterministic arithmetic on deterministic hardware. When a computational model relies on stochastic sampling, randomness is rarely an explanation of how structure arises; it is an admission that the underlying micro-transitions were discarded or left unmodeled.
+Determinism fixes what follows from an initial state. It does not imply that what follows must eventually repeat.
 
-Conventional discrete systems—cellular automata, Turing tapes, mutable grids—update cells in place. Overwriting a cell erases its prior state, making it impossible to reconstruct the trajectory that produced a terminal volume without storing intermediate snapshots.
+Alexandria is a deterministic rewriting system in which every symbol ever written survives. Each symbol, or *glyph*, encodes both a value and an instruction. When a comparison with a neighbor fails, the reader inserts new material without overwriting the old. The resulting record can grow without bound.
 
-Alexandria removes both stochastic sampling and in-place mutation. When a directional neighbor gate fails, the engine splices a new $(D-1)$-dimensional hyperplane between existing coordinates and logs one `(axis, index)` delta. Because pre-existing coordinates are shifted rather than overwritten, any execution is unitarily reversible ($T^{-1}$) back to tick 0 from the delta log alone. The core engine (`Book<D>`) is const-generic over arbitrary dimension $D$ ($N^D$ volumes, exposed up to $8\text{D}$ in the CLI); the default prebuilt catalog indexes $1\text{D}$ (`Scroll`), $2\text{D}$ (`Folio`), and $3\text{D}$ (`Codex`) due to $5^{2D+3}$ alphabet scaling.
+**How much of that record can still influence the future?**
 
-The core simulation library (`src/lib.rs`, `src/hyper.rs`, `src/query.rs`, `src/inverse.rs`, `src/wing_sweep.rs`) uses only the Rust standard library. `serde` and `serde_json` are used in `src/main.rs` solely for exporting `results/library.json` and `results/hyper_wings.json`.
+In one dimension, the reader advances at least as fast as the tape grows. In two, a single insertion can change the width of every row, and therefore the meaning of the reader's next address. The distinction is visible in a single bit: the parity of the current glyph's value, recorded **before** its instruction runs.
+
+- **One dimension.** Every finite seed either halts or produces an eventually periodic read stream. Halting is decidable by exact comparison of the states that can still affect the reader. [Argument](#iia-finite-frontier) · [Lean proof](proofs/Scroll.lean)
+- **Two dimensions.** A $2\times2$ seed runs forever and produces a `1` precisely at ticks $4,9,16,25,\ldots$. The gaps grow without bound. No finite one-dimensional seed can produce this infinite stream. [Construction](#ivb-square-number-sequence) · [Lean proof](proofs/Folio.lean)
+- **Three and higher dimensions.** The square sequence persists in every $D\ge2$. A fixed $2\times2\times2$ Codex also has a Lean-proven, indefinitely repeating three-axis insertion cycle, giving at least $(k+3)^3$ logical cells after $8+3k$ reads. No Codex with side lengths summing to $S$ can exceed $(S+t)^3/27$ cells after $t$ reads, so the cycle attains the optimal leading constant $t^3/27$. Separately, an extremal construction gives the exact maximum volume attainable from $N$ cells in the first $N$ ticks. [Embedding and 3D cycle](#ive-codex-and-higher-dimensional-embeddings) · [Volume bound](#ivf-extremal-volume-growth)
+
+The [Rust census](#iii-exhaustive-1d-census) classifies all **9,768,750** one- and two-glyph Scrolls without a tick cutoff. The [sequence experiment](examples/folio_squares.rs) checks **1,000,000 reads each** in 2D and 3D. Neither result depends on the sampled library.
+
+## Reproduction
+
+From the repository root, with Rust and Cargo:
+
+```powershell
+cargo run --release -- inspect 270 1249 --ticks 23
+cargo test --all-targets
+cargo run --release --example scroll_census
+cargo run --release --example folio_squares
+cargo run --release --example codex_growth
+cargo run --release --example hyper_growth
+```
+
+The first command inspects a longest-halting pair: 23 ticks, 23 glyphs, 21 insertions. The remaining commands run the regression tests, the exhaustive census, the square-number experiment, the fixed-seed 3D cycle, and the volume construction in 2D–8D. None needs a catalog.
+
+With [Elan](https://github.com/leanprover/elan) installed, the [toolchain pin](lean-toolchain) selects Lean 4.37.1. All three proofs import only `Init`:
+
+```powershell
+lean .\proofs\Scroll.lean
+lean .\proofs\Folio.lean
+lean .\proofs\Codex.lean
+```
+
+The [Atlas](ATLAS.md), [Scroll alphabet](library/wing_1d_scroll/ALPHABET.md), [Folios](library/wing_2d_folio/TOP_FOLIOS.md), and [Codices](library/wing_3d_codex/TOP_CODICES.md) are available without a build. [Index construction](#vi-library-construction-and-indexing) is a separate, substantially larger workload.
 
 ---
 
-## Contents
+## I. Transition model
 
-- **I. The primitive**: state space $\Sigma_D$, base-5 decoding, directional gates, synthesis actions, and minimal execution (`I.A`–`I.C`)
-- **II. Multi-dimensional geometry & memory**: sparse run-length hyperplanes (`Book<D>`), reader registers, regimes, and structural readouts (`II.A`–`II.C`)
-- **III. Algebraic quotient reduction**: truth-mask equivalence, dead phase elimination, and exact reduction factors (`III.A`–`III.B`)
-- **IV. Reflexive composition & inverse synthesis**: horizontal chaining, endogenous self-querying, and two-stage law synthesis (`IV.A`–`IV.C`)
-- **V. Formal proofs**: $T^{-1}$ bijectivity, quotient behavioral invariance, scope containment, and linear halting capacity (`V.A`–`V.D`)
-- **VI. Empirical measurements & controls**: multi-dimensional scaling, `8,026,833`-Book sequence completeness, Wolfram 256 ECA coverage, and biological RNA topology controls (`VI.A`–`VI.D`)
-- **VII. Memory footprint & speed**: binary index layout (`ALXIDX03`) and release throughput (`VII.A`–`VII.B`)
-- **VIII. Known limitations, CLI & glossary**: empirical bounds, selected-probe caveats, reproduction commands, and terminology (`VIII.A`–`VIII.B`)
+### I.A. Glyph encoding and gate predicates
 
----
+In one dimension, a glyph is an integer from 0 to 3,124. Read its five base-5 digits from least to most significant:
 
-## I. The primitive
+$$x = v + 5g + 25a + 125o + 625\omega.$$
 
-### I.A. State space and base-5 decoding
+The reader compares the current valence $v$ with the preceding valence $u$. At the left boundary the current glyph is its own neighbor. Both registers, `last_pass` and `last_fail`, start at the first glyph.
 
-A $D$-dimensional **Book** $B \in \mathcal{B}_D$ is a finite tensor of shape $\mathbf{L} = (L_0, L_1, \dots, L_{D-1}) \in \mathbb{N}_+^D$ over the integer glyph alphabet $\Sigma_D = \{0, 1, \dots, 5^{2D+3} - 1\}$. Each glyph $x \in \Sigma_D$ decodes bijectively into a $(2D+3)$-tuple (`Glyph1D::decode` in `src/lib.rs`, `HyperGlyph::<D>::decode` in `src/hyper.rs`):
+| Digit | Gate $g$: pass when… | Action $a$: on failure, insert… |
+|---:|---|---|
+| 0 | $v = u$ | The preceding glyph |
+| 1 | $v \ge u$ | `last_fail` |
+| 2 | $v \ne u$ | `last_pass` |
+| 3 | $v$ and $u$ have the same parity | The current glyph $x$ |
+| 4 | Both values are odd, or both are 2, or both are 4 | $(x + b + \omega + 1) \bmod 3125$, where $b$ is the preceding glyph |
 
-$$x \;\longleftrightarrow\; \bigl(v,\; g_0, \dots, g_{D-1},\; a,\; o_0, \dots, o_{D-1},\; \omega\bigr) \in \{0,1,2,3,4\}^{2D+3}$$
+On a **pass**, the reader saves $x$ in `last_pass`. On a **failure**, it computes the new glyph using the old registers, inserts it at $\min(r+o,L)$, logs that position, and saves $x$ in `last_fail`. Here $r$ is the reader index and $L$ the current length. In both cases the reader advances by one.
 
-$$x = v + \sum_{d=0}^{D-1} g_d \cdot 5^{d+1} + a \cdot 5^{D+1} + \sum_{d=0}^{D-1} o_d \cdot 5^{D+2+d} + \omega \cdot 5^{2D+2}$$
+The distinction between a glyph and its valence matters. A gate sees only the low digit. An action can copy or add the entire instruction.
 
-| Parameter | Domain | Arity | Role in transition $T$ |
-|---|---|---|---|
-| $v$ | $\{0..4\}$ | $1$ | Local state valence exposed to adjacent neighbor gates. |
-| $g_d$ | $\{0..4\}$ | $D$ | Directional neighbor gate comparing $v$ against backward neighbor valence $u_d$ along axis $d$. |
-| $a$ | $\{0..4\}$ | $1$ | Deterministic synthesis operator invoked when at least one directional gate $g_d$ fails. |
-| $o_d$ | $\{0..4\}$ | $D$ | Relative hyperplane insertion offset along axis $d$ on gate failure. |
-| $\omega$ | $\{0..4\}$ | $1$ | Modular phase constant evaluated if and only if $a = 4$. |
+### I.B. Insertion and reversal
 
-### I.B. Directional gates and synthesis actions
+`110` decodes to $(v,g,a,o,\omega)=(0,2,4,0,0)$. Its contrast gate fails against itself. The synthesized glyph is $110+110+1=221$. Offset zero inserts it **before** `110`, so the reader encounters `110` again.
 
-Along each axis $d \in \{0..D-1\}$, let $v$ be the current cell's valence and $u_d$ be the backward neighbor's valence along axis $d$ (clamping to the cell itself when $r_d = 0$). Each gate $g_d \in \{0..4\}$ defines a boolean predicate $G(g_d, v, u_d) \to \{\text{true}, \text{false}\}$ (`eval_gate` in `src/lib.rs`, `fast_gate_pass` in `src/hyper.rs`):
-
-| Gate $g_d$ | Name | Exact Predicate $G(g_d, v, u_d)$ | Structural Effect |
-|---|---|---|---|
-| `0` | Equality | $v = u_d$ | Passes on uniform runs; triggers splicing at domain boundaries. |
-| `1` | Dominance | $v \ge u_d$ | Passes on non-decreasing gradients; triggers on drops. |
-| `2` | Contrast | $v \neq u_d$ | Triggers on adjacent duplicates; enforces alternation. |
-| `3` | Even Parity | $((v \oplus u_d) \bmod 2) = 0$ | Preserves parity equivalence classes $\{0,2,4\}$ and $\{1,3\}$. |
-| `4` | $\mathbb{Z}_5^\times$ Resonance | $((v+1)(u_d+1) \bmod 5) \in \{1, 4\}$ | Multiplicative inverse / unit pairing over $\mathbb{Z}_5^\times$. |
-
-When any axis gate fails, action $a \in \{0..4\}$ computes $x_{\text{synth}} \in \Sigma_D$ from $x$, backward neighbor $x_{\text{back}(d)}$, and the Reader's causal registers (`last_pass`, `last_fail`):
-
-| Action $a$ | Synthesis Formula $S(a, x, x_{\text{back}}, \text{last\_fail}, \text{last\_pass}, \omega)$ | Causal Dependency |
-|---|---|---|
-| `0` | $x_{\text{back}}$ | Propagates backward neighbor state forward. |
-| `1` | $\text{last\_fail}$ | Echoes the most recent failed glyph across space. |
-| `2` | $\text{last\_pass}$ | Injects the most recent stable glyph into unstable boundaries. |
-| `3` | $x$ | Self-replicates the active glyph. |
-| `4` | $(x + x_{\text{back}} + \omega + 1) \bmod 5^{2D+3}$ | Affine modular synthesis across $\Sigma_D$. |
-
-### I.C. Minimal execution and exact rewind
+| State | Glyphs | Reader | Splice log | What happened |
+|---|---|---:|---|---|
+| Initial | `[110]` | 0 | `[]` | Both registers hold `110`. |
+| After tick 0 | `[221, 110]` | 1 | `[0]` | Valences 0 and 0 failed contrast. |
+| After tick 1 | `[221, 110]` | 2 | `[0]` | Valences 0 and 1 passed. The reader halted. |
+| Rewind | `[110]` | 0 | `[]` | Position 0 was removed and the reader reset. |
 
 ```rust
-use alexandria::{GrammarAnalyzer, Scroll};
+use alexandria::Scroll;
 
 fn main() {
-    let seed = vec![2595];
-    let mut scroll = Scroll::from_glyphs(seed.clone());
-    let (ticks, halted) = scroll.run(256);
-    let stats = GrammarAnalyzer::analyze_sequence(&scroll.glyphs);
-
+    let initial = Scroll::from_glyphs(vec![110]);
+    let mut scroll = initial.clone();
+    assert_eq!(scroll.run(2), (2, true));
+    assert_eq!(scroll.glyphs, [221, 110]);
     scroll.reverse_all();
-    assert_eq!(scroll.glyphs, seed);
-    println!("ticks={ticks}, halted={halted}, k*={}, L*={}", stats.k_star, stats.l_star);
+    assert_eq!(scroll, initial);
 }
 ```
----
 
-## II. Multi-dimensional geometry & memory
+The [Rust implementation](src/lib.rs) resets the reader, tick count, both registers, and visit counters. It needs the final tape **and** its splice log. The log alone contains no glyphs.
 
-### II.A. Sparse run-length hyperplanes (`Book<D>`)
+### I.C. Read stream, committed stream, and splice log
 
-In $D \ge 2$ dimensions (`src/hyper.rs`), allocating a dense tensor of shape $(L_0, \dots, L_{D-1})$ requires $O(\prod_{d=0}^{D-1} L_d)$ memory. Because a failed gate along axis $d$ inserts an entire uniform $(D-1)$-dimensional hyperplane of $x_{\text{synth}}$, `Book<D>` represents volumes as $D$ run-length span vectors (`axis_spans: [Vec<HyperSpan>; D]`) plus sparse point overrides (`overrides`) for initial seed cells. Inserting a hyperplane splits or inserts a `HyperSpan` in `axis_spans[d]` and shifts override coordinates with $r_d \ge p_d$ by $+1$ without duplicating existing cell payloads.
+For the run above, the reader sees `110` twice. The final tape contains `110` only once.
 
-### II.B. Causal Reader registers and regimes
+| Record | Value | What it describes |
+|---|---|---|
+| Read stream | `[110, 110]` | The glyph under the reader before each decision. Its valence parity is `[0, 0]`. |
+| Committed stream | `[221, 110]` | The glyph left behind at each advance. Its valence parity is `[1, 0]`. |
+| Splice log | `[0]` | The position of the insertion. Passes leave no entry. |
 
-The Reader steps monotonically through coordinates `0..L_d` while maintaining `last_pass` and `last_fail` (both initialized to $x_{\mathbf{0}}$), a coordinate delta stack `deltas: Vec<(usize, usize)>`, and per-coordinate dwell counts `visit_counts`. Every Book partitions deterministically into one of four regimes: **Inert** (`halted`, zero splices), **Self-Halting** (`halted`, finite crystal growth), **Homogeneous-Quine** (unbounded uniform expansion), or **Heterogeneous-Expander** (unbounded structured growth).
+In 1D, the committed stream is the processed prefix of the tape. At halt it is the entire tape. The log makes the seed recoverable from that tape, but neither the log nor the visit counts participate in a gate decision. **Recoverability and working memory are distinct properties.**
 
-### II.C. Structural and topological readouts
+## II. One-dimensional dynamics
 
-1. **Directory pockets (`detect_directories`).** Pairs $(u, v)$ with $v \ge u + 2$ and identical hub glyphs $x_u = x_v$ enclosing an interior payload `[hub, payload, hub]`. Nested pockets satisfy $u_1 < u_2 < v_2 < v_1$.
-2. **Grammar depth ($k^*$, $L^*$, `GrammarAnalyzer`).** Greedy Re-Pair compression iteratively replaces the most frequent non-overlapping adjacent pair with a fresh symbol; $k^*$ is rule count and $L^*$ is irreducible skeleton length.
-3. **Emergent topological dimension ($\dim_D$).** Derived from mean directory span $\bar{\ell}$: $\dim_D = 1.0 + \min(2.5, 1.0 + 0.45 \ln(1 + \bar{\ell}))$ in $1\text{D}$, and $D + \text{skip\_excess}$ in $d\text{-D}$.
-4. **Forman-Ricci curvature ($\kappa_F$).** Mean edge curvature $\kappa_F(e) = 4 - \deg(u) - \deg(v)$ over the backbone plus directory skip-links. Negative $\kappa_F$ indicates hyperbolic cross-linked skip graphs.
-5. **Causal hotspot ratio ($\tau_{\text{core}} / \tau_{\text{vac}}$).** Ratio of maximum to mean Reader dwell count across coordinates.
+### II.A. Finite frontier
 
----
+Let $U_t=L_t-r_t$ be the number of unread glyphs, including the current one. A pass increases $r$ by one and leaves $L$ alone. A failure increases both by one. After $t$ executed ticks, with $m$ splices and seed length $N$,
 
-## III. Algebraic quotient reduction
+$$L_t=N+m,\qquad U_t=N+m-t=N-\text{passes}_t.$$
 
-### III.A. Equivalence classes over $\Sigma_D$
+**A nonempty Scroll halts on its $N$th pass.** A run that exhausts a chosen tick budget might be one pass away from halting, or it might never pass again.
 
-Before simulation, `canonicalize_glyph<D>` (`src/wing_sweep.rs`) maps raw glyphs $x \in \Sigma_D$ to canonical representatives $\pi_D(x) \in \Sigma_D$ via three exact reductions:
-1. **Global inert collapse.** Let $M(g, v) = \sum_{u=0}^4 \mathbf{1}[G(g, v, u) = \text{true}] \cdot 2^u$. If $M(g_d, v) = 31$ (`0b11111`) for all $d$, no neighbor can fail a gate; $x$ maps to $v \in \{0..4\}$.
-2. **Dead phase elimination.** Because $\omega$ is read only when $a = 4$, any glyph with $a \neq 4$ maps to $\omega = 0$.
-3. **Gate truth-mask deduplication.** Each $g_d$ maps to the smallest $g'_d \le g_d$ satisfying $M(g'_d, v) = M(g_d, v)$.
+The reader needs only the last glyph of the processed prefix. The following information is sufficient to compute the next tick:
 
-### III.B. Exact compression across dimensions
+$$F_t=(b_t,\;\text{last_pass}_t,\;\text{last_fail}_t,\;\text{unread suffix}_t).$$
 
-| Wing & Type | Dimension $D$ | Raw Alphabet ($5^{2D+3}$) | Canonical Atoms $|\pi_D(\Sigma_D)|$ | Reduction Factor | Behavioral Loss |
-|---|---:|---:|---:|---:|---:|
-| **Wing I: `Scroll`** | $1$ | `3,125` | `755` | $4.14\times$ | `0.00%` (Exact) |
-| **Wing II: `Folio`** | $2$ | `78,125` | `17,775` | $4.40\times$ | `0.00%` (Exact) |
-| **Wing III: `Codex`** | $3$ | `1,953,125` | `358,875` | $5.44\times$ | `0.00%` (Exact) |
-| **Wing IV: `Archive<4>`** | $4$ | `48,828,125` | `6,885,375` | $7.09\times$ | `0.00%` (Exact) |
+The offset is relative to the reader and clamped to the remaining length. Nothing consults the absolute tick, the older prefix, the visit counters, or the log. Even offset zero works: the inserted glyph becomes the next $b_t$.
 
----
+For an alphabet of size $q$ there are at most $q^3\sum_{k=1}^{N}q^k$ nonempty frontiers. Compare them until the suffix empties or a frontier repeats. Equal frontiers have equal futures. A repeated live frontier cannot contain a pass between its two occurrences, since a pass would have shortened the suffix irreversibly.
 
-## IV. Reflexive composition & inverse synthesis
+From that point on, **every tick inserts one glyph**. The tape never repeats, but both the read stream and the committed stream repeat in finite blocks. The frontier bound gives a decision procedure; it grows exponentially with seed length.
 
-### IV.A. Horizontal and recursive pipeline chaining (`compose_pipeline`)
+### II.B. Exact period of the 120 orbit
 
-Because programs, compressed seeds, directory frames, and queries all inhabit $\Sigma_D^*$, any ordered tuple of Books $(B_1, \dots, B_k)$ composes horizontally via concatenation $B_{\text{pipe}} = B_1 \mathbin{\Vert} \dots \mathbin{\Vert} B_k$ (`LibraryIndex::compose_pipeline` in `src/query.rs`). As the Reader crosses seams, `last_pass`, `last_fail`, and tail-synthesized boundary glyphs propagate directly into downstream Books, while `reverse_all()` rewinds the entire composite pipeline back to $B_1 \mathbin{\Vert} \dots \mathbin{\Vert} B_k$.
+Consider `[120]` followed by any finite suffix. Its gate is 4 and its valence is 0, so it fails against every neighbor. Its offset is zero. The reader keeps meeting the same `120`, while the preceding glyph changes on every tick:
 
-### IV.B. Endogenous physics self-querying (`native_self_query`)
+$$b_0=120,\qquad b_{t+1}=(b_t+121)\bmod 3125.$$
 
-`LibraryIndex::native_self_query` (`src/query.rs`) filters candidate Books without external predicate code by prepending a Query Book $Q$ onto each halting candidate $B$ and running $Q \mathbin{\Vert} B$ under the unmodified transition rule: compatible candidates glide through with zero splices (`ticks == |Q| + |B|`, `final_len == |Q| + |B|`), while incompatible candidates trigger hyperplane cascades (`final_len > |Q| + |B|`).
+Since $\gcd(121,3125)=1$, the output visits every glyph before returning to its starting value. The exact frontier period is **3,125**. The reader never consumes even the first glyph of the seed.
 
-### IV.C. Two-stage sequence synthesis & reversible law discovery
+The read stream has period **one**. The committed stream has period **3,125**. A single period of the latter contains no repeated glyph, so the pair compressor finds no repeated pair. Yet one glyph generates the entire stream. The length of a generator and the length of a grammar inferred from its output can differ sharply.
 
-- **`find_compressed_generator` (`src/query.rs`).** Stage 1 scans all indexed trajectories via 64-bit sliding-window XOR (`match_subsequence_bits`). Stage 2 pairs self-chaining $1\text{D}$ unpackers ($U = [u_0, u_1]$ with `nested_dirs >= 1`, $k^* \ge 2$) with canonical atoms ($S = [s_0, s_1] \in \pi_1(\Sigma_1)^2$) under $U \mathbin{\Vert} S$ to extract 4-glyph compressed generators ($T^{-1} = \text{true}$).
-- **`inverse::synthesize_1d_law` (`src/inverse.rs`).** Searches over $\Sigma_1$ / $\Sigma_1^2$ for prefix programs $P$ satisfying $T^*(P \mathbin{\Vert} \text{encode}(X_i)) \mapsto Y_i$ and exact $T^{-1}$ reversal across all training pairs.
+### II.C. Formal guarantees
 
----
+[Scroll.lean](proofs/Scroll.lean) models a deterministic local rule over a finite alphabet. It may pass or insert one glyph at any nonnegative offset clamped to the unread suffix. The generic theorems do not depend on Alexandria's five particular gates.
 
-## V. Formal proofs
+| Theorem | Guarantee |
+|---|---|
+| `rewind` | For any finite sequence of valid list insertions, deleting the logged positions newest first recovers the seed. Length increases by the log length. |
+| `step_writes_once` | A live step leaves the tape unchanged or inserts once at or after the reader. The next backward neighbor is the glyph committed to the prefix. |
+| `unread_mono`, `repeats` | Unread length never increases. The frontier eventually repeats, treating a halted state as stationary. |
+| `cycle_never_halts`, `halt_or_periodic_frontier` | A live repeat precludes halting. Every run halts or has an eventually periodic frontier. |
+| `periodic_read`, `halt_or_periodic_output` | On an infinite run, any fixed numeric observation of the current glyph is eventually periodic, as is the committed stream. |
+| `orbit_120`, `return_120` | For the concrete 1D rule, the formula above holds at every tick, and the initial frontier returns exactly at multiples of 3,125. |
 
-These results hold for the exact transition model of `Scroll` (`src/lib.rs`) and `Book<D>` (`src/hyper.rs`) under finite tick budgets without integer overflow.
+These are proofs of their mathematical models. They do not verify the Rust compiler, memory allocation, or the sparse storage implementation. The [tests](src/lib.rs), [census](examples/scroll_census.rs), and [Codex regression](examples/codex_growth.rs) exercise the implementation independently.
 
-### V.A. Exact unitary reversibility ($T^{-1}$ bijection)
+## III. Exhaustive 1D census
 
-**Claim.** *Let $(B_K, \Delta)$ be the terminal state and coordinate delta log $\Delta = (\delta_0, \dots, \delta_{K-1})$ produced by $T^K(B_0)$ for any $B_0 \in \mathcal{B}_D$ and $K \ge 0$. Then $T^{-1}(B_K, \Delta) = B_0$.*
+The census calls `Scroll::step` on the raw seeds. It compares all four frontier fields, including the complete unread suffix, not just a hash or a parity projection. It stops at the first repeat or halt, rewinds, and checks equality with a fresh `Scroll`.
 
-**Proof.** By induction on $K$. For $K = 0$, $\Delta = ()$ and $T^{-1}(B_0, ()) = B_0$. For step $t = K - 1$ transitioning $B_{K-1} \to B_K$: if $\delta_{K-1} = \varnothing$, all gates passed and $B_K = B_{K-1}$; if $\delta_{K-1} = (d, p_d)$, a single uniform hyperplane was inserted at index $p_d$ along axis $d$, shifting pre-existing coordinates $r_d \ge p_d$ to $r_d + 1$ without mutating cell values. Removing slice $p_d$ along axis $d$ decrements $L_d^{(K)}$ to $L_d^{(K-1)}$ and shifts $r_d \ge p_d + 1$ back to $r_d - 1$, recovering $B_{K-1}$. Applying $(\delta_{K-2}, \dots, \delta_0)$ in reverse recovers $B_0$. $\blacksquare$
+| Seed length | Seeds | Halted | Live cycle | Latest halt | Longest frontier period |
+|---:|---:|---:|---:|---|---|
+| 1 | 3,125 | 2,507 | 618 | 6 ticks: `[362]` | 3,125: `[120]` |
+| 2 | 9,765,625 | 7,415,881 | 2,349,744 | 23 ticks: `[270, 1249]` | 3,125: `[0, 120]` |
+| **Total** | **9,768,750** | **7,418,388** | **2,350,362** | | |
 
-### V.B. Quotient behavioral invariance
+The maxima are exact for these two seed lengths. They are not bounds for longer seeds. The [catalog summary](results/library.json) separately reports 3,931,506 distinct nontrivial terminal tapes from pairs. That is a count of outputs after deduplication, not a count of halting inputs.
 
-**Claim.** *For every $x \in \Sigma_D$, $x$ and $\pi_D(x)$ induce identical gate outcomes, synthesis outputs, and insertion coordinates on every volume $B \in \mathcal{B}_D$.*
+## IV. Higher-dimensional dynamics
 
-**Proof.** By construction of `canonicalize_glyph<D>`, $\pi_D(x)$ preserves $v$, $a$, and $o_d$, preserves $\omega$ whenever $a = 4$ (the sole branch reading $\omega$), and selects $g'_d$ with identical 5-bit truth mask $M(g'_d, v) = M(g_d, v)$ so $G(g'_d, v, u) = G(g_d, v, u)$ for all $u \in \{0..4\}$. $\blacksquare$
+### IV.A. Hyperplane insertion and sparse representation
 
-### V.C. Directory scope containment
+A $D$-dimensional Book has shape $(L_0,\ldots,L_{D-1})$. Its glyphs carry $2D+3$ base-5 digits: one valence, $D$ gates, one action, $D$ offsets, and one phase. The alphabet has size $5^{2D+3}$.
 
-**Claim.** *For nested directory pockets $u_1 < u_2 < v_2 < v_1$ in a $1\text{D}$ `Scroll` with $x_{u_1} = x_{v_1} = h_1$, any splice at $p \in (u_1, v_1]$ preserves $u'_1 < u'_2 < v'_2 < v'_1$ and $x'_{u'_1} = x'_{v'_1} = h_1$.*
+$$x=v+\sum_{d=0}^{D-1}g_d5^{d+1}+a5^{D+1}+\sum_{d=0}^{D-1}o_d5^{D+2+d}+\omega5^{2D+2}.$$
 
-**Proof.** Inserting at $p$ applies the strictly order-preserving index map $f_p(i) = i + \mathbf{1}[i \ge p]$ without overwriting values. Since $u_1 < p \le v_1$, $u'_1 = u_1$ and $v'_1 = v_1 + 1$, preserving boundary hubs and strict inequality of interior indices. $\blacksquare$
+[Book\<D\>](src/hyper.rs) converts the flat address $t$ to a coordinate on each axis using the current shape:
 
-### V.D. Linear space and halting capacity bound
+$$r_d(t)=\left\lfloor\frac{t}{\prod_{j>d}L_j}\right\rfloor\bmod L_d.$$
 
-**Claim.** *From a $1\text{D}$ seed of length $N_0$, after $K$ ticks the scroll length $N_K$ and delta log satisfy $|\Delta| = N_K - N_0 \in [0, K]$.*
+Each gate compares the current valence with its neighbor one step back on that axis, or with itself at coordinate zero. The first failing axis $d$ determines the insertion position $\min(r_d+o_d,L_d)$. The reader advances by **one** regardless of the number of cells added.
 
-**Proof.** Each tick of `Scroll::step` inserts at most one glyph and pushes onto `deltas` if and only if length increments by $1$. $\blacksquare$
----
+| Model | Insertion along axis 0 | Cells added |
+|---|---|---:|
+| 1D Scroll | A glyph | $1$ |
+| 2D Folio | A row | $L_1$ |
+| 3D Codex | A plane | $L_1 L_2$ |
+| $D$-dimensional Archive | A hyperplane | $\prod_{j=1}^{D-1}L_j$ |
 
-## VI. Empirical measurements & controls
+For a splice on any axis $d$, the number of flat addresses remaining increases by $\prod_{j\ne d}L_j-1$. Unlike the 1D unread suffix, those addresses need not refer to cells the reader has never visited.
 
-Measured on Windows (`x86_64-pc-windows-msvc`, `rustc --release`, 6 cores / 6 threads, Intel Core i5) directly from `cargo run --release -- build` and `cargo run --release --example benchmarks` against `results/alexandria.idx` (`8,026,833` Books).
+The sparse representation stores spans per axis, with birth ticks to resolve intersections, and point overrides for nondefault seed cells. Reversal removes slices in reverse order, shifting overrides back. The guarantee of interest is the original shape and cell values, not identical internal span boundaries.
 
-### VI.A. Multi-dimensional frontier scaling ($1\text{D}$–$3\text{D}$ default index; $N^D$ supported)
+The two Rust engines also differ in action 4. With $c=(x+b+\omega+1)\bmod3125$, `Scroll` inserts $c$, whereas `Book<D>` inserts $(x+c+1)\bmod 5^{2D+3}$. The 1D census uses `alexandria::Scroll`, not `hyper::Book<1>`. Both 1D rules satisfy the finite-frontier argument. The 2D construction below never uses action 4.
 
-While `Book<D>` (`src/hyper.rs`) supports arbitrary dimension $D$ (with CLI sweeps `--dim 2..=8`), the default catalog indexes $1\text{D}$ through $3\text{D}$, sweeping $N=1..2$ exhaustively in $1\text{D}$ and $1^D$ canonical atoms in $2\text{D}$/$3\text{D}$, followed by Pareto beam search (`256`-beam width, `12,288` $N^D$ cubes per side) until three consecutive side lengths yield zero gain:
+### IV.B. Square-number sequence
 
-| Wing & Dimension | Exhaustive Base | Saturation $N^*(D)$ | Distinct Classes / Books | Peak $\dim_D$ | Peak Nested Scopes | Peak Grammar $k^*$ | Min Curvature $\kappa_F$ |
-|---|---|---:|---:|---:|---:|---:|---:|
-| **Wing I: 1D `Scroll`** (`Book<1>`) | $N \le 2$ (`9,768,750` seeds) | `6` | **`1,255`** *(classes)* | `3.500` | `758` | `28` | `-4.296` |
-| **Wing II: 2D `Folio`** (`Book<2>`) | $1^2$ (`17,775` atoms) | `16` | **`118,795`** | `7.260` | `1,452` | `125` | `-8.078` |
-| **Wing III: 3D `Codex`** (`Book<3>`) | $1^3$ (`358,875` atoms) | `12` | **`67,519`** | `15.390` | `599` | `124` | `-10.047` |
+Growth alone is insufficient evidence of a difference in behavior. The Scroll beginning with `120` grows forever while reading a constant. A stronger test is to exhibit a sequence of reads that no Scroll can sustain.
 
-In $1\text{D}$ pairwise enumeration ($N=2$), `7,415,881 / 9,765,625` (`75.94%`) self-halted into `3,931,506` unique non-trivial terminal scrolls.
+Consider this Folio, with rows and columns numbered from zero:
 
-### VI.B. Universal sequence space & Wolfram 256 Elementary CA
+```text
+  34   895
+6436    34
+```
 
-- **12-bit sliding-window space ($2^{12} = 4,096$):** **`4,096 / 4,096` (`100.00%`)** realized 1:1 across recorded trajectories.
-- **16-bit sliding-window space ($2^{16} = 65,536$):** **`49,447 / 65,536` (`75.45%`)** realized 1:1.
-- **Wolfram 256 Elementary CA (`0..255`):** **`256 / 256` (`100.0%`)** matched 1:1 on 12-step center-column impulses (`237 / 256 = 92.6%` at 16 steps).
-- **Deterministic sequence controls (`len 16`, direct 1:1 match):** Fibonacci Quasicrystal (`2D` `N=9`), Cantor Dust (`1D` `N=2`), Thue-Morse (`2D` `N=8`), and LFSR Maximal $m$-Sequence (`3D` `N=9`).
+The names below describe the roles of three ordinary glyphs in this seed. They are not additional instructions. The digits are $(v,g_0,g_1,a,o_0,o_1,\omega)$, with the vertical gate first.
 
-### VI.C. Reflexive self-querying, chaining census & law synthesis
+| Glyph | Digits | Effect in this run |
+|---|---|---|
+| `34` · blank | `(4,1,1,0,0,0,0)` | Both dominance gates pass. `last_pass` becomes `34`. |
+| `895` · row trigger | `(0,4,0,2,1,0,0)` | Gate 4 always fails at valence 0. Insert a row of `last_pass` immediately below. |
+| `6436` · marker | `(1,2,2,1,0,2,0)` | The blank above differs. At the left boundary the horizontal neighbor is the marker itself. Contrast fails; insert a column of `last_fail` at column 2. |
 
-- **Endogenous self-query (`Q = [0]`):** Across all `5,413,966` finite $1\text{D}$ Books, **`487,244`** passed with zero splices and **`4,926,722`** were rejected via splice cascade.
-- **Reflexive chaining census (`8,026,833` Books):** **`267,232`** with nested scopes (`nested_dirs >= 1`), **`6,046,643`** compressors ($\ge 2.0\text{x}$), and **`257,403`** full reflexive engines (`nested_dirs >= 1`, $k^* \ge 2$, compression $\ge 2.0\text{x}$).
-- **Peak halting compression ($T^{-1} = \text{true}$):** **`11.50x`** in $1\text{D}$ (`[2270, 1249]` $\to$ `23` cells) and **`56.67x`** in $2\text{D}$ ($3 \times 3$ seed $\to$ `510` cells).
-- **Reversible law discovery (`inverse::synthesize_1d_law`):** **`5 / 5` (`100%` accuracy, $T^{-1} = \text{true}$)** for constant reset laws $v \in \{0..4\}$ (`Book [0]`..`Book [4]`).
+Only the marker has odd valence. Neither insertion creates a new kind of glyph: both copy a register **before** the failing glyph replaces `last_fail`.
 
-### VI.D. Biological RNA secondary structure controls
+At tick $t$ the flat address is $t$. With current width $w$, the reader is at $(\lfloor t/w\rfloor,t\bmod w)$. The width used at the next tick includes any column just inserted.
 
-| Biological RNA Motif | Nearest Nested Book | Dirs | Nested | $k^*$ | $\dim_D$ | $\kappa_F$ | Normalized Distance |
-|---|---|---:|---:|---:|---:|---:|---:|
-| **tRNA Cloverleaf** (4-way junction) | `2D` `[48635, 14011, 8689, 13437]` | `65` | `24` | `8` | `2.87` | `-4.51` | `0.4574` |
-| **Telomerase Pseudoknot** (crossing) | `2D` `[7343, 34945, 9588, 53008]` | `32` | `16` | `9` | `2.74` | `-4.25` | `0.3411` |
-| **Hammerhead Ribozyme** (catalytic) | `2D` `[29890, 34945, 9588, 11279]` | `29` | `16` | `8` | `2.72` | `-4.23` | `0.3107` |
-| **HIV-1 TAR Stem-Loop** (hairpin) | `2D` `[7252, 5439, 49302, 49257]` | `19` | `12` | `6` | `2.62` | `-4.15` | `0.4841` |
+| Tick | Address as (row, column) | Read | Effect | Shape after |
+|---:|---|---:|---|---|
+| 0 | `(0,0)` | 34 | Pass | 2 × 2 |
+| 1 | `(0,1)` | 895 | Insert a blank row at 1 | 3 × 2 |
+| 2–3 | `(1,0)` through `(1,1)` | 34 | Pass | 3 × 2 |
+| 4 | `(2,0)` | 6436 | Insert a column of `895` at 2 | 3 × 3 |
+| 5 | `(1,2)` | 895 | Insert a blank row at 2 | 4 × 3 |
+| 6–8 | `(2,0)` through `(2,2)` | 34 | Pass | 4 × 3 |
+| 9 | `(3,0)` | 6436 | Insert a column of `895` at 2 | 4 × 4 |
+| 10 | `(2,2)` | 895 | Insert a blank row at 3 | 5 × 4 |
 
----
+The decisive transition is **4 to 5**. The flat address increases, but the reader moves from row 2 back to row 1. Without the width change, address 5 would have been `(2,1)`, a blank. Instead it lands on the newly inserted trigger. That trigger moves the original marker down one row.
 
-## VII. Memory footprint & speed
+### IV.C. Nontermination and aperiodicity
 
-### VII.A. Binary index layout (`ALXIDX03`)
+Immediately before tick $n^2$, for every $n\ge2$, the following conditions hold:
 
-`results/alexandria.idx` (`src/query.rs`) stores an 8-byte header (`ALXIDX03`), an 8-byte `u64` count, and variable-length `FlatBookEntry` records (`56` bytes fixed metadata + `8 * ceil(bit_len / 64)` bytes bit-packed trajectory). Self-halting Books record `100%` of their unfolded bits; non-halting expanders record up to `--horizon` bits (`256` by default).
+1. The shape is $(n+1)\times n$.
+2. `last_pass` is `34` and `last_fail` is `895`.
+3. Row $n-1$ is blank. The marker occupies $(n,0)$.
 
-### VII.B. Throughput measurements (Intel Core i5, 6 cores / 6 threads)
+The first four reads establish these conditions for $n=2$. At address $n^2$, the reader encounters the marker and inserts column 2. The width is now $n+1$, so
 
-| Workload | Books Evaluated | Wall Time | Throughput |
-|---|---:|---:|---:|
-| Full multi-dimensional build (`1D` $N \le 2$ + $1\text{D}/2\text{D}/3\text{D}$ frontier + index) | `8,026,833` | `120.70 s` | `66,502 Books/s` |
-| Complete benchmark suite (`12`/`16`-bit windows, `256` ECA rules, `5.41M` self-queries, RNA) | `8,026,833` | `15.19 s` | `528,428 Books/s` |
+$$n^2+1=(n-1)(n+1)+2.$$
 
----
+The next read is therefore at $(n-1,2)$, precisely on the inserted `895`. Its blank row enters at row $n$, shifting the marker to $(n+1,0)$ and restoring the two registers. The reader crosses the remaining blanks of row $n-1$ and the new blank row. The next address is $(n+1)^2$. All three conditions recur with $n+1$ in place of $n$.
 
-## VIII. Known limitations, CLI & glossary
+Thus for the glyph $x_t$ read before the gates run,
 
-### VIII.A. Known limitations
+$$ (x_t\bmod 5)\bmod 2 = 1 \quad\Longleftrightarrow\quad t=n^2\text{ for some integer }n\ge2. $$
 
-- **Dimensional indexing cutoff.** Although `Book<D>` is const-generic over arbitrary $N^D$ tensors (and the CLI exposes `--dim 2..=8`), the prebuilt binary index covers $1\text{D}$–$3\text{D}$ because raw alphabet size grows as $5^{2D+3}$ (`48.8M` in $4\text{D}$, `1.22B` in $5\text{D}$).
-- **Empirical frontier bounds.** Saturation lengths $N^*(1)=6$, $N^*(2)=16$, and $N^*(3)=12$ reflect Pareto frontier stagnation under finite rollout horizons (`256`–`512` ticks) and beam budgets (`256` width, `12,288` cubes per side), not analytical upper bounds on arbitrary seeds.
-- **Expander horizon truncation.** Non-halting expanders grow linearly with tick count; `results/alexandria.idx` caps recorded expander bits at `--horizon` (`256` by default), whereas self-halting Books are stored in full.
-- **16-bit sequence gap (`24.55%` unrepresented).** While `100.00%` of 12-bit windows appear, `16,089 / 65,536` (`24.55%`) of 16-bit binary strings do not appear in the `8.02M`-Book index because deterministic gate predicates suppress incompressible bit patterns and short halting crystals terminate below 16 bits.
-- **Selected benchmark probes.** The targets in Section VI (binary windows, Wolfram Elementary CA center columns, four sequence controls, `Q = [0]` self-queries, and four RNA secondary structures) are a fixed set of probe queries rather than an exhaustive taxonomy of the `8,026,833` indexed Books. What other computational primitives, encodings, or domain mappings exist within the unqueried interior of the catalog remains open.
-- **Domain scope.** Sequence coverage and topological proximity to biological RNA secondary structures measure structural expressiveness in discrete graph space; they do not constitute a physical model of quantum mechanics or molecular folding energetics.
+Suppose a positive period $p$ held from some point onward. Choose a square beyond that point with $2n+1>p$. Then $n^2+p$ falls strictly between consecutive squares, so its bit is `0` while the bit at $n^2$ is `1`. This contradicts periodicity.
 
-### VIII.B. CLI and catalog reference
+**The separation concerns the same observation in both dimensions.** It does not compare the final contents of a tape with a time series from a grid. In 1D, `periodic_read` applies to any fixed function of the glyph, including valence parity. In 2D, the parity alone already rules out eventual repetition.
 
-- **Generated catalogs:** [`ATLAS.md`](ATLAS.md) (cross-dimensional summary), [`library/wing_1d_scroll/ALPHABET.md`](library/wing_1d_scroll/ALPHABET.md) (`3,125`-glyph table + 8 shelves), [`library/wing_2d_folio/TOP_FOLIOS.md`](library/wing_2d_folio/TOP_FOLIOS.md), and [`library/wing_3d_codex/TOP_CODICES.md`](library/wing_3d_codex/TOP_CODICES.md).
+- **All ticks.** [Folio.lean](proofs/Folio.lean) models the three glyphs as tiles on a dense grid. It proves the invariant (`ready`), continued availability of a cell (`never_halts`), the exact marker times (`square_stream`), and `not_eventually_periodic`. The proof specializes the gates and copy actions to these tiles. It does not verify the Rust decoder or sparse storage.
+- **First million ticks.** [The Rust experiment](examples/folio_squares.rs) runs the ordinary sparse Folio once. Its observer checks every glyph: `6436` at the specified squares, `895` at tick 1 and one tick after each marker, `34` otherwise. It counts **998 markers**, checks the final shape **1,001 × 1,000**, then reverses the run and checks all four seed cells.
+
+### IV.D. Mechanisms of emergence
+
+| Layer | Supplied by the model or experiment | Consequence in the Folio |
+|---|---|---|
+| Instruction | Base-5 decoding, five predicates, boundary convention, axis priority | The same contrast predicate passes vertically and fails horizontally at the marker. |
+| Memory | Two registers and actions that copy their contents | A failure at tick 1 determines the contents of a column inserted at tick 4. |
+| Geometry | Uniform row or column insertion, nonnegative offsets, clamping | The inserted column redirects the reader to a trigger, which moves the marker away. |
+| Time | One increment per tick, interpreted in the current shape | Successive returns to the same marker are separated by 5, 7, 9, … ticks. |
+| Observation | Valence parity sampled before each decision | The return times remain distinguishable using only one bit. |
+
+The seed and the addressing convention are supplied. The schedule is derived. No gate tests for a square, and no transition consults the expected sequence. The changing width participates in the next decision; the observer, the grammar analyzer, and the catalog do not.
+
+### IV.E. Codex and higher-dimensional embeddings
+
+The 3D version begins with a $2\times2\times2$ cube. Its two planes, in order, are:
+
+```text
+   154   16975        154   154
+157176     154        154   154
+```
+
+The first plane encodes the Folio with an additional leading equality gate and a zero offset on that axis. The raw IDs change because the action and offset digits move. The second plane is blank.
+
+For general $D\ge2$, place the Folio on the last two axes of a side-two hypercube, with all leading coordinates zero. Give each extra axis an equality gate and zero offset. If the current Folio has height $h$ and width $w$, `never_halts` gives $t<hw$. The address formula therefore sets every leading coordinate to zero. Those gates pass against the glyph itself. The final two coordinates, gate decisions, and copied registers agree with the Folio, and each inserted hyperplane restricts to the corresponding row or column. This preserves the embedding by induction.
+
+The [Rust example](examples/folio_squares.rs) reaches shape `[2, 1001, 1000]` in 3D after a million reads, with the same **998 markers** as in 2D. The regression also checks 4D–8D and 12D. The embedding is a mathematical corollary of the 2D invariant, not a separate Lean verification of `Book<D>`. It establishes persistence of the stream, not a strict increase in computational power at each dimension.
+
+#### Fixed-seed three-axis growth
+
+The separate seed `[31321, 802934, 125300, 0, 0, 0, 0, 0]` begins as a $2\times2\times2$ Codex. After eight reads, its next three ticks repeat forever: read `808312` and insert on axis 0 at index 3; read `125300` and insert on axis 2 at index 1; read `125300` and insert on axis 1 at index 5. At each cycle boundary, after $8+3k$ reads, the shape is exactly `[4+k, 6+k, 3+k]`.
+
+[Codex.lean](proofs/Codex.lean) models the dense 3D transition rules, checks the warm-up from the seed, and proves this cycle by induction. Its `cycle_volume_lower_bound` theorem gives at least $(k+3)^3$ logical cells at every cycle boundary. `volume_upper_bound_from` shows that, because each read inserts at most one plane, any grid with side lengths summing to $S$ holds at most $(S+t)^3/27$ cells after $t$ reads; `cycle_volume_tight` pins this seed between $(t+1)^3/27$ and $(t+6)^3/27$ at $t=8+3k$, so no Codex grows faster to leading order. This is a cubic logical-volume growth result for one fixed 3D seed; against the $O(t^2)$ area ceiling for any fixed 2D seed, it establishes a volume-growth hierarchy, not a difference in computational universality.
+
+The [Rust regression](examples/codex_growth.rs) independently checks every read, splice axis, and insertion index through 10,000 reads, then reverses the run. It reaches shape `[3335, 3336, 3334]`, or **37,092,617,040 logical cells**. This is not a claim about allocated memory: the Rust `Book` stores the large volume sparsely. The Lean proof covers its dense mathematical model, not the Rust implementation.
+
+### IV.F. Extremal volume growth
+
+The embedding leaves the extra axes fixed. A separate construction measures the effect of expanding them.
+
+**Claim.** Fix the initial **cell count** $N\ge1$, not the side length. Allow any rectangular seed of that volume. For $D\ge2$ and $0\le t\le N$, write $t=q(D-1)+r$ with $0\le r<D-1$. The exact maximum number of cells after $t$ ticks is
+
+$$V_D(N,t)=N(q+2)^r(q+1)^{D-1-r}.$$
+
+In particular, $V_2=N(t+1)$ and $V_3=N(1+\lfloor t/2\rfloor)(1+\lceil t/2\rceil)$. The 1D maximum is $N+t$, attained by any seed beginning with `120`.
+
+**Upper bound.** Let $s_i$ be the number of insertions along axis $i$. The final volume is $\prod_i(L_i+s_i)$, with $\prod_i L_i=N$ and $\sum_i s_i\le t$. For an upper bound, allow all $t$ increments to be allocated freely.
+
+1. Choose an axis with the fewest increments $c$. If its initial length is $a$ and another axis has length $b$ and $d\ge c$ increments, concentrating both initial lengths on the first axis cannot reduce the product:
+
+   $$(ab+c)(1+d)-(a+c)(b+d)=(b-1)(ad-c)\ge0.$$
+
+   Repetition reduces the optimization to initial lengths $(N,1,\ldots,1)$.
+2. Move all $c$ increments off the length-$N$ axis onto any other axis with $d$ increments. The product of those two lengths changes by $c(N-1-d)\ge0$ since $c+d\le t\le N$ when $c>0$.
+3. Balance the remaining $D-1$ lengths. Moving one unit from length $u$ to length $v$ increases their product by $u-v-1$ whenever $u\ge v+2$. Thus the optimum has $r$ lengths of $q+2$ and the rest of $q+1$.
+
+**Attainment.** Use shape $(1,\ldots,1,N)$. At position $k$, choose $d=k\bmod(D-1)$ and store the glyph
+
+$$x_k=4\cdot5^{d+1}+5^{D+2+d}.$$
+
+Its valence is zero. Only axis $d$ fails, and its offset is one. The new slice enters at coordinate 1, leaving the seed line at coordinate 0 untouched. The reader therefore reaches the next original glyph. The insertions cycle through the first $D-1$ axes, attaining the bound at **every** tick through $N$ with one seed.
+
+| Dimension | Shape after 64 ticks from 64 cells | Logical cells |
+|---:|---|---:|
+| 2 | `[65, 64]` | 4,160 |
+| 3 | `[33, 33, 64]` | 69,696 |
+| 4 | `[23, 22, 22, 64]` | 712,448 |
+| 8 | `[11, 10, 10, 10, 10, 10, 10, 64]` | 704,000,000 |
+
+This is a finite-time volume bound, not a statement about an infinite trajectory, information density, or memory consumption. The [Rust construction](examples/hyper_growth.rs) checks the original read order, the volume formula, and recovery of the seed. The bound above is a direct argument, not a Lean theorem.
+
+### IV.G. Local gate equivalence
+
+The [wing sweep](src/wing_sweep.rs) and [generator search](src/query.rs) share `HyperGlyph::canonical_id`. For a fixed valence, a gate's five possible answers form a five-bit mask. The representative uses the lowest gate number with the same mask on each axis. It drops the phase unless action 4 reads it. If all gates always pass, it drops the action and offsets but **retains the passing gates**.
+
+There are four distinct masks per valence. Of the $5\cdot4^D$ valence-and-mask combinations, exactly one passes everywhere. Each remaining combination has $5^D$ offset choices and nine action/phase choices. The number of representatives is therefore
+
+$$1+(5\cdot4^D-1)\cdot9\cdot5^D.$$
+
+| Dimension | Raw glyphs | Local representatives |
+|---|---:|---:|
+| 1 | 3,125 | 856 |
+| 2 | 78,125 | 17,776 |
+| 3 | 1,953,125 | 358,876 |
+| 4 | 48,828,125 | 7,194,376 |
+
+[Rust tests](src/hyper.rs) check all 2,034,375 raw glyphs in dimensions 1–3, including 30,093,750 axis/neighbor comparisons. They check idempotence and the action, offsets, and phase whenever relevant.
+
+**Equal gates do not imply equal runs.** Glyphs `230` and `225` have the same gate mask at valence 0. But action 4 adds the raw ID. `[1, 230]` synthesizes `232` and halts at tick 3; `[1, 225]` synthesizes `227` and halts at tick 5. This reduction preserves local decisions, not trajectories. The exact census never uses it.
+
+### IV.H. Row-only runs are pushdown runs
+
+Whether 2D Alexandria is universal is open. One half of the question is closed: **a Folio run that never inserts a column cannot be universal.**
+
+Until the first column insertion, the width is fixed. Every inserted row is uniform, since its birth tick beats every original column. It lands at $\min(r+o_0, H)$, at most four rows past the reader, and the reader never moves back. The run is therefore a pushdown machine:
+
+- **Finite control:** the row above, the current row, the column, `last_pass`, and `last_fail`.
+- **Stack:** the rows not yet reached. Each step changes only the top four entries.
+
+[`RowOnlyFolio`](src/universal.rs) implements this machine. A test runs it beside `Book<2>` on 4,000 random seeds and requires the same glyph reads, the same halts and tick counts, and the same tick for the first column insertion. [`RowOnly.lean`](proofs/RowOnly.lean) proves `step_shallow`: one step rewrites at most the top four stack entries and pushes at most one. Pushdown reachability is decidable, so halting of row-only runs is decidable, and so is whether a run ever inserts a column.
+
+Three things are **not** formalized. The Lean model mirrors the Rust model; it is not linked to the engine. The finiteness of the control is argued, not proven. The decidability of pushdown reachability is cited, not proven.
+
+**Column insertions are where universality would have to live.** The reader's flat address equals the tick. A column inserted at $(r, c)$ therefore sends the next read to column $c+1-r$ of row $r$, or into the tail of earlier rows when $c+1<r$. The two cases behave very differently.
+
+- **No wrap** ($c \ge r-1$, $r \ge 1$, insertion right of the cell). Suppose every splice since the reader entered row $r$ came from row $r$ and inserted no row at or above it. Then the reader re-reads cells that already passed with unchanged neighbors. The run never halts and never leaves columns $c+1-r..c$ of row $r$. A [test](src/universal.rs) checks this on 5,000 random seeds. It is not proven. Two weaker versions failed against the engine: one ignored vertical splices made earlier in the row, and the other ignored column insertions made from lower rows.
+- **Wrap** ($c < r-1$). This case is productive. The marker `6436` in the [square seed](#ivb-square-number-sequence) uses $o_1=2$ at $(n, 0)$ with $n \ge 2$. So restricting column insertions to $o_1=0$ would exclude the one mechanism proven to produce unbounded structure.
+
+No construction of a counter machine, tag system, or two-stack machine exists here. Sweeping small seeds cannot settle the question. A $2\times2$ Folio restricted to $o_1=0$ already has about $6\times10^{16}$ seeds, and no finite run shows either universality or its absence.
+
+The [`neighbors`](examples/neighbors.rs) example lists every one-digit mutation of the proven seeds and groups the mutants by local representative. It reverses every run to its seed and compares splice logs over 10,000 reads.
+
+- **Folio:** 112 mutants. 73 reproduce the seed's splice log exactly. All five halting mutants change cell 2, the marker.
+- **Codex:** 288 mutants. 220 reproduce the splice log exactly, and none halts. Four groups of mutants share a representative but differ in their runs. Changing $g_0$ from 4 to 3 in cell 0 gives the same representative as the seed glyph, yet axis 0 stops growing at 2.
+
+## V. Empirical evaluation
+
+The following results come from the **8,026,833-entry index** associated with the checked-in [Atlas](ATLAS.md). The indexed bits are valence parities of the resulting glyphs in 1D and of axis-span fills in higher dimensions. **They are not the pre-gate read stream used in the proofs.**
+
+This snapshot predates the correction to always-passing representatives. The original reduction mapped `9` to `4`: `[0, 9]` passes unchanged, whereas `[0, 4]` splices. Rebuilding can change the sampled wings and their results. The 1D census and 2D construction are independent of this index.
+
+### V.A. Window coverage and prefix controls
+
+The [benchmark](examples/benchmarks.rs) found **4,096 of 4,096** possible 12-bit windows and **49,447 of 65,536** possible 16-bit windows anywhere in the recorded strings. A missing window is absent from this index; it has not been proved impossible.
+
+For each of the 256 elementary cellular automata, start with one live cell and read the center column, including the initial `1`. Search only at the **start** of an indexed string. Many rules give the same trace, so count both rules and distinct traces. As a control, count every possible prefix of the same length beginning with `1`.
+
+| Length | Rules matched | Distinct traces matched | Control prefixes matched |
+|---:|---:|---:|---:|
+| 12 | 256 / 256 | 35 / 35 (100%) | 1,955 / 2,048 (95.46%) |
+| 16 | 237 / 256 | 25 / 35 (71.43%) | 7,508 / 32,768 (22.91%) |
+
+At 16 bits, distinct center traces occurred as prefixes **3.12 times as often** as uniformly weighted control strings. This is a comparison of two finite sets. It does not show that a Book implements the corresponding automaton or predicts its next bit.
+
+### V.B. Four-bit continuation prediction
+
+For each visible prefix, every index record long enough to include four more bits casts one vote for its continuation. Repeated records carry repeated weight. A unique plurality supplies the prediction; a tie or missing prefix produces no answer. The vote table is built without the automaton traces.
+
+The [benchmark](examples/benchmarks.rs) scores each distinct **complete** center trace once. All four withheld bits must match. The controls repeat the last four visible bits or extend the last visible bit four times.
+
+| Visible bits | Scored traces | Index correct | Repeat last four | Extend last bit |
+|---:|---|---:|---:|---:|
+| 12 | All 35 | 21 | **22** | 10 |
+| 12 | 32 answered | **21** | 20 | 10 |
+| 16 | All 35 | **24** | **24** | 9 |
+| 16 | 25 answered | **24** | 21 | 9 |
+
+At 16 bits the index answers 25 of 35 cases and gets 24 right. Repetition gets 21 of those same 25 right, then recovers three more among the ten abstentions. **Across all targets, the index loses at 12 bits and ties at 16.** The enrichment in prefix coverage does not establish a general prediction advantage.
+
+### V.C. Composition and inverse search
+
+- **Composition.** `compose_pipeline` concatenates 1D seeds and runs one reader across the seams. The registers persist. A run may also get stuck before a seam, as the `120` family demonstrates.
+- **Self-query.** `native_self_query` prepends `[0]` to the stored seed prefix of each halted 1D entry. Of 5,413,966 entries, 487,244 passed without insertion and 4,926,722 spliced. The index stores at most four seed glyphs.
+- **Generator lookup.** `find_compressed_generator` first looks for a window in the index. The packed matcher compares at most 64 bits. A direct hit returns a seed prefix, not necessarily a replayable seed. The fallback runs two-glyph prefixes followed by two local representatives for up to 160 ticks.
+- **Inverse search.** [The 1D solver](src/inverse.rs) searches for a prefix program fitting the requested output slice. Five constant-output tasks each fit both training pairs, and all ten runs rewound exactly. This is training fit, not held-out accuracy or a requirement that the program halt.
+
+### V.D. Structure and expansion
+
+The [1D analyzer](src/lib.rs) links each glyph to its first identical occurrence at least two positions ahead. In `[a, b, c, b, a]` with distinct glyphs, the link `(0,4)` strictly contains `(1,3)`. That counts as one nested pair of *directories*. The reader never follows these links. The dimension score uses mean link span; curvature averages $4-\deg(u)-\deg(v)$ over adjacent and directory edges.
+
+The grammar analyzer greedily replaces the most frequent repeated nonoverlapping pair with a fresh symbol. It reports the number of substitution rules $k^*$ and the residual length $L^*$, stopping at 128 rules. These quantities describe this compressor, not the shortest possible program for the sequence.
+
+The [higher-dimensional analyzer](src/hyper.rs) examines axis spans rather than the entire cell graph. A directory can start only at a span with action 3 or valence 0 or 4, and only matching fills 2 to 31 spans ahead qualify. These choices affect the score and therefore which seeds survive a search. They cannot affect the trajectory of a fixed seed.
+
+The scores are search features, not measurements of physical dimension. The benchmark's four RNA examples likewise compare encoded strings by feature distance; they do not test folding or biological prediction.
+
+The snapshot's largest halted expansion ratios were **11.50×** in 1D (2 glyphs to 23 cells) and **56.67×** in 2D (9 to 510). These are cell-count ratios. They do not account for the log, the rule interpreter, or the bytes required to store a seed.
+
+## VI. Library construction and indexing
+
+**`build` replaces the generated `library/` tree, the Atlas, and result files.** Run it in a clean checkout if you want to retain the snapshot. The binary index is not tracked.
 
 ```powershell
 cargo run --release -- build
 cargo run --release -- query --dim 2 --min-nested 100 --max-kappa -5.0 --limit 10
-cargo run --release -- inspect 2595
+cargo run --release -- query --dim 3 --limit 3
 cargo run --release --example benchmarks
-cargo run --release -- build --dim 4
 ```
 
-### Glossary
+The [builder](src/main.rs) enumerates raw singletons and ordered pairs in 1D, then samples longer seeds. In 2D and 3D it starts from active one-cell representatives and samples larger cubes. The beam holds up to 256 candidates. Search can stop after three sizes without improvement or at a size cap. The seed execution is deterministic; the search uses seeded proposals and depends on thread count.
 
-| Term | Definition | Defined in |
-|---|---|---|
-| **Book ($B \in \mathcal{B}_D$)** | A finite $D$-dimensional tensor ($N^D$) over $\Sigma_D$ evolving by deterministic hyperplane splicing. | `I.A` |
-| **Glyph ($x \in \Sigma_D$)** | Integer in $\{0..5^{2D+3}-1\}$ encoding valence, $D$ gates, action, $D$ offsets, and phase. | `I.A` |
-| **Hyperplane splice** | Insertion of a uniform $(D-1)$-dimensional slice at $p_d = \min(r_d + o_d, L_d)$ without overwriting cells. | `II.A` |
-| **Delta log ($\Delta$)** | Chronological stack of `(axis, index)` insertion coordinates enabling $O(K)$ $T^{-1}$ reversal. | `II.B`, `V.A` |
-| **Canonical atom ($\pi_D(x)$)** | Minimal representative of an equivalence class under gate truth-mask and dead-phase quotienting. | `III.A`, `V.B` |
-| **Directory pocket** | Self-delimiting span `[hub, payload, hub]` ($x_u = x_v$, $v \ge u + 2$) enclosing interior structure. | `II.C`, `V.C` |
-| **Reflexive composition** | Chaining or nesting Books ($B_1 \mathbin{\Vert} \dots \mathbin{\Vert} B_k$) so one Book unpacks, queries, or filters another under $T$. | `IV.A`, `IV.B` |
+| Wing | Snapshot result | What the reported size means |
+|---|---:|---|
+| 1D Scroll | 1,255 curated classes | First of three lengths without improvement: 6 |
+| 2D Folio | 118,795 retained records | Side cap: 16 |
+| 3D Codex | 67,519 retained records | Side cap: 12 |
 
----
+`--max-len` limits the 1D search (default 24). `--horizon` limits stored bits for unfinished runs (default 256) and affects the 1D rollout budget. A budget-exhausted run is not a proof of nonhalting.
+
+The [CLI](src/main.rs) exposes isolated sweeps through `build --dim D` for dimensions 2–8. They do not extend the index. The [sweep](src/wing_sweep.rs) enumerates the raw alphabet first: **48,828,125** glyphs in 4D and **19,073,486,328,125** in 8D. Running one constructed seed avoids that enumeration.
+
+The mathematical model has no fixed dimension cap. The Rust implementation uses `u64` glyph IDs: $5^{27}$ fits at $D=12$, but $5^{29}$ exceeds the range at $D=13$. Shape products must also fit `usize`. These limits are separate from the CLI range and the three indexed dimensions.
+
+The [binary index](src/query.rs) starts with `ALXIDX03` and a 64-bit record count. Each record costs 60 fixed bytes plus eight bytes per packed 64-bit word. The snapshot occupies 607,895,716 bytes.
+
+## VII. Independent derivation and related work
+
+Alexandria was developed independently from first principles, beginning with the constraint that no transition may overwrite an existing glyph. The parallels with the literature below were identified only after the model and the square-number construction were in place. These works are cited for comparison, not as sources of the design.
+
+- **Insertion.** Kaoru Fujioka's [*A Two-Dimensional Extension of Insertion Systems*](https://doi.org/10.1007/978-3-319-13749-0_16) (2014) studies picture languages generated by row and column insertions, including insertions aligned across a picture. Here the object of study is the temporal trace of a single reader whose next location depends on the changed shape.
+- **Square-number signals.** Naoki Kamikawa and Hiroshi Umeo's [*A Study on Sequence Generation Powers of Small Cellular Automata*](https://doi.org/10.9746/jcmsi.5.191) (2012, Theorem 8) gives a three-state cellular automaton generating squares in real time. The Scroll result is specific to this reader and insertion rule, not a limitation of one-dimensional automata in general.
+- **Reversal.** Charles Bennett's [*Logical Reversibility of Computation*](https://doi.org/10.1147/rd.176.0525) (1973) established the role of retained history in reversible computation. Alexandria recovers a seed from the resulting volume and an ordered splice log. It does not claim that the volume alone uniquely determines its predecessor.
 
 ## Conclusion
 
-When state erasure is prohibited, every transition remains accountable to its history. Non-destructive hyperplane splicing turns local gate failures into constructive geometry: volumes expand without losing their initial coordinates, coordinate deltas provide exact unitary reversal ($T^{-1}$), and identical glyph representations allow queries, compressed seeds, and extractors to compose under a single transition rule.
+The Scroll preserves every glyph, yet the portion of its past that can affect the future remains bounded for each finite seed. The Folio changes the relation between memory and address. At tick 5 it reads a cell that did not exist at tick 4, in a row it had already crossed. Repeated indefinitely, that displacement produces the squares. A fixed 3D Codex seed likewise sustains insertions on all three axes and grows its logical volume cubically.
+
+These results establish stream and volume-growth behavior under a specified scanning convention. They establish neither randomness nor universal computation. Which other schedules can arise from finite seeds, and which survive a change in the scanning convention, remain open here.
+
+## Acknowledgements
+
+The proofs use Lean's core list and arithmetic libraries. The simulation uses the Rust standard library; the catalog exporter uses `serde_json`.
