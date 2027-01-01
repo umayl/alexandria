@@ -106,6 +106,23 @@ theorem axis1_wrap {L1 L2 z y x : Nat} (hx : x + 1 < L2) (h : y < z) (hz : z ≤
     (by omega) (by omega) (by omega)
   simpa using this.2
 
+/-! ### Which insertions give a cell a new neighbor
+
+A cell's gate reads only its own valence and its neighbors one step back on each axis. An insertion
+on another axis shifts a cell and its neighbor alike, since they share that coordinate. On the same
+axis they stay adjacent unless the insertion index is the cell's own coordinate, which puts the new
+hyperplane between them. So a seed cell's decisions can change only after an insertion exactly at
+its coordinate on some axis. Cells that start doing something new are either such cells or
+inserted fill cells. -/
+
+theorem neighbor_kept {k c : Nat} (h : k ≠ c + 1) : sh k (c + 1) = sh k c + 1 := by
+  unfold sh
+  split <;> split <;> omega
+
+theorem neighbor_split {c : Nat} : sh (c + 1) (c + 1) = sh (c + 1) c + 2 := by
+  unfold sh
+  split <;> split <;> omega
+
 /-! ### How insertions move the two tested quantities -/
 
 def A (z y : Nat) : Int := (y : Int) - z
