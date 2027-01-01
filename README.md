@@ -402,7 +402,18 @@ Six tests copy a bit onto two wires. Eight implement NAND. Both use fresh false 
 
 **A loop can exit on its own output.** In the [right-edge experiment](examples/folio_squares.rs), start with rows `[1, 50]` and `[x, 63000]`. The writer inserts immediately before itself. It reads the last output as its new left neighbor, and its equality test passes once that neighbor has valence zero. With `x = 41` it writes `63547, 64553, 65559, 63440`; with `x = 43` it writes `63549, 64555`. A third row `[10, 34]` reads either word in order and halts. Change `10` to `33` and the first word triggers repeated insertions during the test while the second still passes. The loop reuses one instruction, but the valence advances by one modulo five: this is a bounded countdown.
 
-#### IV.H.4. What remains open
+#### IV.H.4. Reading a growing word twice
+
+Start with $k$ rows of $k$ blanks (`34`), then one row containing any $k-1$ bits (`3335` or `3337`) followed by `3124`, for $k\ge2$. At tick $n^2$, for every $n\ge k$, the shape is $(n+1)\times n$. The reader is back at the start of the bottom row.
+
+- **Append.** The bits pass against the row above and against one another. At $n^2+n-1$ the writer synthesizes another copy of the last bit immediately before itself. In width $n+1$ the next address is $(n,0)$.
+- **Replay.** The old word passes again. The new bit sees itself above, fails vertical contrast and inserts a row of `3124` at row $n$. One last pass on that row brings the reader to the displaced word at $(n+1)^2$.
+
+[`read_twice`](proofs/Rescan.lean) proves in the [dense Folio model](proofs/OneWay.lean) that every old bit at column $c<n-1$ is read at both $n^2+c$ and $n^2+n+c$. This includes all previous appends, not just the seed. The [Rust test](examples/folio_squares.rs) checks every read and write through tick 1,023 for all 62 words of lengths one through five and reverses each run.
+
+**The reader goes back arbitrarily far. The writer does not.** Two inputs with the same length and last bit produce exactly the same appends. The earlier bits survive and are read, but cannot affect this writer.
+
+#### IV.H.5. What remains open
 
 There is a separate limitation on counters built from *persistent seed markers*. [`Universal.lean`](proofs/Universal.lean) proves that insertion never decreases the distance between two seed cells along an axis, nor the distance from a seed cell to that axis's far boundary. Thus the rows below one such marker, or the spacing between two of them, cannot be incremented and decremented as ordinary counters. This does not rule out encodings using newly inserted cells, other geometric relationships, or a different simulation altogether.
 
@@ -513,14 +524,16 @@ lean .\proofs\Generational.lean
 lean .\proofs\Exchange.lean
 ```
 
-The row-only decision proof imports local modules. To check it without placing generated files beside the sources:
+The rescan and row-only decision proofs import local modules. To check them without placing generated files beside the sources:
 
 ```powershell
 New-Item -ItemType Directory -Force .\target\lean | Out-Null
+lean -R proofs -o .\target\lean\OneWay.olean .\proofs\OneWay.lean
+$env:LEAN_PATH = "$PWD\target\lean"
+lean -R proofs .\proofs\Rescan.lean
 lean -R proofs -o .\target\lean\Pushdown.olean .\proofs\Pushdown.lean
 lean -R proofs -o .\target\lean\WindowPushdown.olean .\proofs\WindowPushdown.lean
 lean -R proofs -o .\target\lean\RowOnly.olean .\proofs\RowOnly.lean
-$env:LEAN_PATH = "$PWD\target\lean"
 lean -R proofs -o .\target\lean\WindowDecision.olean .\proofs\WindowDecision.lean
 lean -R proofs -o .\target\lean\RowOnlyWindow.olean .\proofs\RowOnlyWindow.lean
 lean -R proofs .\proofs\RowOnlyDecision.lean

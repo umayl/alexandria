@@ -645,6 +645,73 @@ fn right_edge_loop_exits_and_a_later_row_reads_its_writes() {
 }
 
 #[test]
+fn binary_word_is_rescanned_twice_between_squares() {
+    use alexandria::hyper::Write;
+
+    let end = 32;
+    let writer = 3124;
+    for k in 2..=6 {
+        for bits in 0..1 << (k - 1) {
+            let word: Vec<_> = (0..k - 1)
+                .map(|c| if bits & (1 << c) == 0 { 3335 } else { 3337 })
+                .collect();
+            let tail = word[k - 2];
+            let mut seed = vec![34; k * k];
+            seed.extend_from_slice(&word);
+            seed.push(writer);
+            let mut book = Book::new([k + 1, k], seed.clone());
+            let mut n = k;
+            let result = book.run_traced(end * end, |e| {
+                if e.tick < k * k {
+                    assert_eq!(e.shape, [k + 1, k]);
+                    assert_eq!(e.coords, [e.tick / k, e.tick % k]);
+                    assert_eq!((e.glyph, e.splice), (34, None));
+                    return;
+                }
+                let phase = e.tick - n * n;
+                let widened = phase >= n;
+                let c = if widened { phase - n } else { phase };
+                let reset = phase == 2 * n;
+                assert_eq!(
+                    e.shape,
+                    [n + 1 + usize::from(reset), n + usize::from(widened)]
+                );
+                assert_eq!(e.coords, [n, c]);
+                if c < n - 1 {
+                    assert_eq!(e.glyph, word[c.min(k - 2)]);
+                    assert_eq!(e.splice, None);
+                } else if reset {
+                    assert_eq!((e.glyph, e.splice), (writer, None));
+                    n += 1;
+                } else {
+                    assert_eq!(e.glyph, if widened { tail } else { writer });
+                    assert_eq!(
+                        e.splice,
+                        Some(Write {
+                            axis: usize::from(!widened),
+                            insert_idx: if widened { n } else { n - 1 },
+                            back_id: tail,
+                            fill_id: if widened { writer } else { tail },
+                        })
+                    );
+                }
+            });
+            assert_eq!(result, (end * end, false));
+            assert_eq!((n, book.shape), (end, [end + 1, end]));
+            for c in 0..end - 1 {
+                assert_eq!(book.get(&[end, c]), word[c.min(k - 2)]);
+            }
+            assert_eq!(book.get(&[end, end - 1]), writer);
+            book.reverse_all();
+            assert_eq!(book.shape, [k + 1, k]);
+            for (i, glyph) in seed.into_iter().enumerate() {
+                assert_eq!(book.get(&[i / k, i % k]), glyph);
+            }
+        }
+    }
+}
+
+#[test]
 fn synthesized_glyph_can_be_copied_and_trigger_growth() {
     let mut seed = vec![34u64; 16];
     seed[11] = 1126;
