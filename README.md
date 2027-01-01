@@ -17,14 +17,14 @@ The core simulation library ([`src/lib.rs`](src/lib.rs), [`src/hyper.rs`](src/hy
 
 ## Contents
 
-- **I. The primitive**: state space $\Sigma_D$, base-5 decoding, directional gates, synthesis actions, and minimal execution (`I.A`–`I.C`)
-- **II. Multi-dimensional geometry & memory**: sparse run-length hyperplanes (`Book<D>`), reader registers, regimes, and structural readouts (`II.A`–`II.C`)
-- **III. Algebraic quotient reduction**: truth-mask equivalence, dead phase elimination, and exact reduction factors (`III.A`–`III.B`)
-- **IV. Reflexive composition & inverse synthesis**: horizontal chaining, endogenous self-querying, and two-stage law synthesis (`IV.A`–`IV.C`)
-- **V. Formal proofs**: $T^{-1}$ bijectivity, quotient behavioral invariance, scope containment, and linear halting capacity (`V.A`–`V.D`)
-- **VI. Empirical measurements & controls**: multi-dimensional scaling, `8,026,833`-Book sequence completeness, Wolfram 256 ECA coverage, and biological RNA topology controls (`VI.A`–`VI.D`)
-- **VII. Memory footprint & speed**: binary index layout (`ALXIDX03`) and release throughput (`VII.A`–`VII.B`)
-- **VIII. Known limitations, CLI & glossary**: empirical bounds, selected-probe caveats, reproduction commands, and terminology (`VIII.A`–`VIII.B`)
+- **[I. The primitive](#i-the-primitive)**: state space $\Sigma_D$, base-5 decoding, directional gates, synthesis actions, and minimal execution ([`I.A`](#ia-state-space-and-base-5-decoding)–[`I.C`](#ic-minimal-execution-and-exact-rewind))
+- **[II. Multi-dimensional geometry & memory](#ii-multi-dimensional-geometry--memory)**: sparse run-length hyperplanes (`Book<D>`), reader registers, regimes, and structural readouts ([`II.A`](#iia-sparse-run-length-hyperplanes-bookd)–[`II.C`](#iic-structural-and-topological-readouts))
+- **[III. Algebraic quotient reduction](#iii-algebraic-quotient-reduction)**: truth-mask equivalence, dead phase elimination, and exact reduction factors ([`III.A`](#iiia-equivalence-classes-over-sigma_d)–[`III.B`](#iiib-exact-compression-across-dimensions))
+- **[IV. Reflexive composition & inverse synthesis](#iv-reflexive-composition--inverse-synthesis)**: horizontal chaining, endogenous self-querying, and two-stage law synthesis ([`IV.A`](#iva-horizontal-and-recursive-pipeline-chaining-compose_pipeline)–[`IV.C`](#ivc-two-stage-sequence-synthesis--reversible-law-discovery))
+- **[V. Formal proofs](#v-formal-proofs)**: $T^{-1}$ bijectivity, quotient behavioral invariance, scope containment, and linear halting capacity ([`V.A`](#va-exact-unitary-reversibility-t-1-bijection)–[`V.D`](#vd-linear-space-and-halting-capacity-bound))
+- **[VI. Empirical measurements & controls](#vi-empirical-measurements--controls)**: multi-dimensional scaling, `8,026,833`-Book sequence completeness, Wolfram 256 ECA coverage, and biological RNA topology controls ([`VI.A`](#via-multi-dimensional-frontier-scaling-1d3d-default-index-nd-supported)–[`VI.D`](#vid-biological-rna-secondary-structure-controls))
+- **[VII. Memory footprint & speed](#vii-memory-footprint--speed)**: binary index layout (`ALXIDX03`) and release throughput ([`VII.A`](#viia-binary-index-layout-alxidx03)–[`VII.B`](#viib-throughput-measurements-intel-core-i5-6-cores--6-threads))
+- **[VIII. Known limitations, CLI & glossary](#viii-known-limitations-cli--glossary)**: empirical bounds, selected-probe caveats, reproduction commands, and terminology ([`VIII.A`](#viiia-known-limitations)–[`VIII.B`](#viiib-cli-and-catalog-reference))
 
 ---
 
