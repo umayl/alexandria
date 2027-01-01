@@ -413,7 +413,21 @@ Start with $k$ rows of $k$ blanks (`34`), then one row containing any $k-1$ bits
 
 **The reader goes back arbitrarily far. The writer does not.** Two inputs with the same length and last bit produce exactly the same appends. The earlier bits survive and are read, but cannot affect this writer.
 
-#### IV.H.5. What remains open
+#### IV.H.5. Letting a write choose the next instruction
+
+The [dispatcher](examples/folio_dispatch.rs) gives each of three states a queue of destinations and a permanent transition at the end. Start in A with queues `A: C A B`, `B: C B`, `C: A B A` and permanent transitions `A → B → C → A`. The reader follows `A C A A B C B B C A B C A`. When it returns to A the first time, it takes A's **second** entry. Nothing outside the Book advances a queue.
+
+For state $v=1,2,3$, encode a queued destination as `[letter, 1560+v, 1550+v]` and the permanent one as `[letter, 1525+v]`. Put $k$ rows filled with the starting state above this program of width $k$. The three letters `31789`, `47414`, `63039` have identical gates and valence. Only their synthesis digit differs.
+
+1. **Select.** The row above the program selects writers by vertical equality. An inactive writer inserts a row below the program. An active one copies `last_pass` into a column immediately before itself. The spacer in a queued entry fails vertically, preserving the letter in `last_pass`.
+2. **Decode.** If the writer fires at $n^2+c$, the reader reaches the inserted letter at $n^2+n+c$. The letter fails against itself and synthesizes a row of `32871`, `48497` or `64123`. Its valence selects A, B or C at the next square.
+3. **Consume or repeat.** The inserted letter separates a queued writer from its equal-valued spacer, so horizontal contrast now passes. The permanent writer still fails against valence four. The same physical instruction can fire again across a growing word.
+
+[`Dispatch.lean`](proofs/Dispatch.lean) checks the local gates, fills and revisit arithmetic, not the full queue simulation. The Rust tests compare the writes with an independent queue model and reverse the runs. They cover the interleaved example and all 27 permanent transition tables from each starting state.
+
+**The queues do not refill.** Only finitely many one-shot entries can fire, and a run using only the permanent transitions follows a three-state map.
+
+#### IV.H.6. What remains open
 
 There is a separate limitation on counters built from *persistent seed markers*. [`Universal.lean`](proofs/Universal.lean) proves that insertion never decreases the distance between two seed cells along an axis, nor the distance from a seed cell to that axis's far boundary. Thus the rows below one such marker, or the spacing between two of them, cannot be incremented and decremented as ordinary counters. This does not rule out encodings using newly inserted cells, other geometric relationships, or a different simulation altogether.
 
@@ -505,11 +519,12 @@ cargo test --all-targets
 cargo run --release --example scroll_census
 cargo run --release --example folio_squares
 cargo run --release --example folio_circuit
+cargo run --release --example folio_dispatch
 cargo run --release --example codex_growth
 cargo run --release --example hyper_growth
 ```
 
-The first command inspects a longest-halting pair: 23 ticks, 23 glyphs, 21 insertions. The remaining commands run the regression tests, the exhaustive 1D census, the square-stream experiment, the XOR circuit, the fixed-seed 3D cycle, and the volume construction in 2D–8D. The census and million-read experiments are larger runs; a test suite is not a substitute for them.
+The first command inspects a longest-halting pair: 23 ticks, 23 glyphs, 21 insertions. The remaining commands run the regression tests, the exhaustive 1D census, the square-stream experiment, the XOR circuit, the three-state dispatcher, the fixed-seed 3D cycle, and the volume construction in 2D–8D. The census and million-read experiments are larger runs; a test suite is not a substitute for them.
 
 With [Elan](https://github.com/leanprover/elan) installed, the [toolchain pin](lean-toolchain) selects Lean 4.37.1. These proofs import only `Init`:
 
@@ -524,13 +539,14 @@ lean .\proofs\Generational.lean
 lean .\proofs\Exchange.lean
 ```
 
-The rescan and row-only decision proofs import local modules. To check them without placing generated files beside the sources:
+The rescan, dispatcher and row-only decision proofs import local modules. To check them without placing generated files beside the sources:
 
 ```powershell
 New-Item -ItemType Directory -Force .\target\lean | Out-Null
 lean -R proofs -o .\target\lean\OneWay.olean .\proofs\OneWay.lean
 $env:LEAN_PATH = "$PWD\target\lean"
 lean -R proofs .\proofs\Rescan.lean
+lean -R proofs .\proofs\Dispatch.lean
 lean -R proofs -o .\target\lean\Pushdown.olean .\proofs\Pushdown.lean
 lean -R proofs -o .\target\lean\WindowPushdown.olean .\proofs\WindowPushdown.lean
 lean -R proofs -o .\target\lean\RowOnly.olean .\proofs\RowOnly.lean
