@@ -11,7 +11,7 @@ Conventional discrete systemsâ€”cellular automata, Turing tapes, mutable gridsâ€
 
 Alexandria removes both stochastic sampling and in-place mutation. When a directional neighbor gate fails, the engine splices a new $(D-1)$-dimensional hyperplane between existing coordinates and logs one `(axis, index)` delta. Because pre-existing coordinates are shifted rather than overwritten, any execution is unitarily reversible ($T^{-1}$) back to tick 0 from the delta log alone. The core engine (`Book<D>`) is const-generic over arbitrary dimension $D$ ($N^D$ volumes, exposed up to $8\text{D}$ in the CLI); the default prebuilt catalog indexes $1\text{D}$ (`Scroll`), $2\text{D}$ (`Folio`), and $3\text{D}$ (`Codex`) due to $5^{2D+3}$ alphabet scaling.
 
-The core simulation library (`src/lib.rs`, `src/hyper.rs`, `src/query.rs`, `src/inverse.rs`, `src/wing_sweep.rs`) uses only the Rust standard library. `serde` and `serde_json` are used in `src/main.rs` solely for exporting `results/library.json` and `results/hyper_wings.json`.
+The core simulation library ([`src/lib.rs`](src/lib.rs), [`src/hyper.rs`](src/hyper.rs), [`src/query.rs`](src/query.rs), [`src/inverse.rs`](src/inverse.rs), [`src/wing_sweep.rs`](src/wing_sweep.rs)) uses only the Rust standard library. `serde` and `serde_json` are used in [`src/main.rs`](src/main.rs) solely for exporting [`results/library.json`](results/library.json) and `results/hyper_wings.json` (generated locally via `build`).
 
 ---
 
