@@ -425,7 +425,11 @@ For state $v=1,2,3$, encode a queued destination as `[letter, 1560+v, 1550+v]` a
 
 [`Dispatch.lean`](proofs/Dispatch.lean) checks the local gates, fills and revisit arithmetic, not the full queue simulation. The Rust tests compare the writes with an independent queue model and reverse the runs. They cover the interleaved example and all 27 permanent transition tables from each starting state.
 
-**The queues do not refill.** Only finitely many one-shot entries can fire, and a run using only the permanent transitions follows a three-state map.
+**These queues do not refill.** Only finitely many one-shot entries can fire, and a run using only the permanent transitions follows a three-state map.
+
+**A separate construction refills one slot.** Start with three rows of `[4, 4, 4]` and one of `[1211, 8129, 889]`. At tick 10, `8129` copies `1211` two columns ahead, to column 3. The wrap lands on that new column one row up. At tick 11 it synthesizes a row of `3635`, disabling the producer. At tick 19 the **inserted** `1211` fires against `889` and writes `3313` before itself. At tick 23 that new glyph restores `8129` from `last_fail` as the control row. The producer fires again at tick 26.
+
+The [test](examples/folio_dispatch.rs) checks 16 cycles and reverses them. Each cycle leaves another `3313, 1211` pair behind, but only one instruction is pending at a time. This does not yet replenish the dispatcher's queues.
 
 #### IV.H.6. What remains open
 

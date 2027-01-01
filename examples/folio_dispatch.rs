@@ -167,3 +167,73 @@ fn interleaved_queues_resume_where_they_left_off() {
         [A, C, A, A, B, C, B, B, C, A, B, C, A]
     );
 }
+
+#[test]
+fn a_freshly_inserted_writer_fires_and_rearms_its_producer() {
+    let (writer, producer, left) = (1211, 8129, 889);
+    let (select, spent) = (3635, 3313);
+    let mut seed = vec![4; 9];
+    seed.extend([writer, producer, left]);
+    let mut book = Book::new([4, 3], seed.clone());
+    let end = 3 + 2 * 16;
+    let mut n = 3;
+    let result = book.run_traced(end * end, |e| {
+        if e.tick < 9 {
+            assert_eq!((e.glyph, e.splice), (4, None));
+            return;
+        }
+        let t = e.tick - n * n;
+        let push = n % 2 == 1;
+        let width = n + usize::from(t > if push { 1 } else { 3 });
+        assert_eq!(e.shape[1], width);
+        assert_eq!(e.coords, [e.tick / width, e.tick % width]);
+        let below = (e.coords[0] + 3).min(e.shape[0]);
+        // Each tuple is (axis, index, back neighbor, fill). The two phases
+        // reach the new column by different routes: wrap and rescan.
+        let (glyph, write) = if push {
+            match t {
+                0 => (writer, None),
+                1 => (producer, Some((1, 3, writer, writer))),
+                2 => (writer, Some((0, n, writer, select))),
+                _ if t < n => {
+                    let back = if t == 3 { spent } else { select };
+                    (producer, Some((0, below, back, back)))
+                }
+                _ => (select, None),
+            }
+        } else {
+            match e.coords {
+                [r, _] if r < n => (select, None),
+                [_, 0] => (writer, None),
+                [_, 2] => (left, None),
+                [_, 3] if t == 3 => (writer, Some((1, 3, left, spent))),
+                [_, 3] => {
+                    assert_eq!(e.last_fail, producer);
+                    (spent, Some((0, n, spent, producer)))
+                }
+                _ => (producer, Some((0, below, select, select))),
+            }
+        };
+        assert_eq!(e.glyph, glyph, "tick {}", e.tick);
+        assert_eq!(
+            e.splice
+                .map(|w| (w.axis, w.insert_idx, w.back_id, w.fill_id)),
+            write,
+            "tick {}",
+            e.tick
+        );
+        if t == 2 * n {
+            n += 1;
+        }
+    });
+    assert_eq!(result, (end * end, false));
+    assert_eq!((n, book.shape[1]), (end, end));
+    for c in 3..end {
+        assert_eq!(book.get(&[end, c]), if c % 2 == 1 { spent } else { writer });
+    }
+    book.reverse_all();
+    assert_eq!(book.shape, [4, 3]);
+    for (i, glyph) in seed.into_iter().enumerate() {
+        assert_eq!(book.get(&[i / 3, i % 3]), glyph);
+    }
+}
