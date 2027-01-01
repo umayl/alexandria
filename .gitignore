@@ -1,0 +1,18 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# Large binary index files (>100 MB GitHub file limit; regenerated via `cargo run --release -- build`)
+results/*.idx
+*.idx
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+results/hyper_wings.json

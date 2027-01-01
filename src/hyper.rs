@@ -1,0 +1,376 @@
+use crate::{synthesize_glyph, GrammarAnalyzer};
+
+/// Compile-time 5-bit truth-mask LUT: bit `nb_v` is 1 iff `eval_gate(g, v, nb_v)` is true.
+const fn build_gate_mask_lut() -> [[u8; 5]; 5] {
+    let mut lut = [[0u8; 5]; 5];
+    let mut g = 0usize;
+    while g < 5 {
+        let mut x = 0usize;
+        while x < 5 {
+            let mut mask = 0u8;
+            let mut y = 0usize;
+            while y < 5 {
+                let pass = match g {
+                    0 => x == y,
+                    1 => x >= y,
+                    2 => x != y,
+                    3 => ((x ^ y) & 1) == 0,
+                    4 => {
+                        let a = x + 1;
+                        let b = y + 1;
+                        (a == 2 && (b == 2 || b == 4))
+                            || (a == 3 && b == 3)
+                            || (a == 4 && (b == 2 || b == 4))
+                            || (a == 5 && b == 5)
+                    }
+                    _ => false,
+                };
+                if pass {
+                    mask |= 1 << y;
+                }
+                y += 1;
+            }
+            lut[g][x] = mask;
+            x += 1;
+        }
+        g += 1;
+    }
+    lut
+}
+
+pub static GATE_MASK_LUT: [[u8; 5]; 5] = build_gate_mask_lut();
+
+#[inline(always)]
+pub fn fast_gate_pass(g: u8, v: u8, nb_v: u8) -> bool {
+    ((GATE_MASK_LUT[g as usize][v as usize] >> nb_v) & 1) != 0
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HyperGlyph<const D: usize> {
+    pub raw_id: u64,
+    pub v: u8,
+    pub gates: [u8; D],
+    pub a: u8,
+    pub offsets: [u8; D],
+    pub omega: u8,
+}
+
+impl<const D: usize> HyperGlyph<D> {
+    pub const fn alphabet_size() -> u64 {
+        5u64.pow((2 * D + 3) as u32)
+    }
+
+    #[inline(always)]
+    pub fn decode(mut id: u64) -> Self {
+        let raw_id = id;
+        let v = (id % 5) as u8;
+        id /= 5;
+        let mut gates = [0u8; D];
+        for g in &mut gates {
+            *g = (id % 5) as u8;
+            id /= 5;
+        }
+        let a = (id % 5) as u8;
+        id /= 5;
+        let mut offsets = [0u8; D];
+        for o in &mut offsets {
+            *o = (id % 5) as u8;
+            id /= 5;
+        }
+        let omega = (id % 5) as u8;
+        Self { raw_id, v, gates, a, offsets, omega }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HyperplaneSpan {
+    pub len: usize,
+    pub fill_id: u64,
+    pub birth_tick: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpliceDelta {
+    pub tick: usize,
+    pub axis: usize,
+    pub insert_idx: usize,
+}
+
+/// Sparse, Cache-Optimized d-Dimensional Book (`Scroll`, `Folio`, `Codex`, `Archive<D>`).
+#[derive(Debug, Clone)]
+pub struct Book<const D: usize> {
+    pub shape: [usize; D],
+    pub axis_spans: [Vec<HyperplaneSpan>; D],
+    pub overrides: Vec<([usize; D], u64)>,
+    pub deltas: Vec<SpliceDelta>,
+}
+
+pub type Scroll = Book<1>;
+pub type Folio = Book<2>;
+pub type Codex = Book<3>;
+pub type Archive<const D: usize> = Book<D>;
+
+#[derive(Debug, Clone)]
+pub struct HyperMetrics {
+    pub k_star: usize,
+    pub l_star: usize,
+    pub sophistication_c: f64,
+    pub dim_d: f64,
+    pub kappa_f: f64,
+    pub dirs: usize,
+    pub nested_dirs: usize,
+}
+impl<const D: usize> Book<D> {
+    pub fn from_nd_cube(n: usize, cells: Vec<u64>) -> Self {
+        let shape = [n; D];
+        let expected: usize = shape.iter().product();
+        assert_eq!(cells.len(), expected, "N^D seed must have exact length n^D");
+        Self::new(shape, cells)
+    }
+
+    pub fn new(shape: [usize; D], cells: Vec<u64>) -> Self {
+        let expected: usize = shape.iter().product();
+        assert_eq!(cells.len(), expected, "Cell count must match shape product");
+        let default_id = cells.first().copied().unwrap_or(0);
+        let axis_spans = std::array::from_fn(|d| {
+            vec![HyperplaneSpan { len: shape[d], fill_id: default_id, birth_tick: 0 }]
+        });
+        let mut overrides = Vec::new();
+        for (flat, &val) in cells.iter().enumerate() {
+            if val != default_id {
+                let mut coords = [0usize; D];
+                let mut rem = flat;
+                for d in (0..D).rev() {
+                    coords[d] = rem % shape[d];
+                    rem /= shape[d];
+                }
+                overrides.push((coords, val));
+            }
+        }
+        Self { shape, axis_spans, overrides, deltas: Vec::new() }
+    }
+
+    #[inline(always)]
+    pub fn total_cells(&self) -> usize {
+        self.shape.iter().product()
+    }
+
+    #[inline(always)]
+    fn coords_from_flat(&self, mut idx: usize) -> [usize; D] {
+        let mut coords = [0usize; D];
+        for d in (0..D).rev() {
+            coords[d] = idx % self.shape[d];
+            idx /= self.shape[d];
+        }
+        coords
+    }
+
+    #[inline(always)]
+    pub fn get(&self, coords: &[usize; D]) -> u64 {
+        for (c, val) in &self.overrides {
+            if c == coords {
+                return *val;
+            }
+        }
+        let mut best_tick = 0usize;
+        let mut best_id = self.axis_spans[0].first().map(|s| s.fill_id).unwrap_or(0);
+        for d in 0..D {
+            let mut cursor = 0usize;
+            for span in &self.axis_spans[d] {
+                if coords[d] < cursor + span.len {
+                    if span.birth_tick >= best_tick {
+                        best_tick = span.birth_tick;
+                        best_id = span.fill_id;
+                    }
+                    break;
+                }
+                cursor += span.len;
+            }
+        }
+        best_id
+    }
+
+    pub fn insert_hyperplane(&mut self, axis: usize, insert_idx: usize, fill_id: u64, tick: usize) {
+        self.shape[axis] += 1;
+        let mut new_spans = Vec::with_capacity(self.axis_spans[axis].len() + 2);
+        let mut cursor = 0usize;
+        let mut inserted = false;
+
+        for span in &self.axis_spans[axis] {
+            if !inserted && insert_idx <= cursor + span.len {
+                let left_len = insert_idx - cursor;
+                let right_len = span.len - left_len;
+                if left_len > 0 {
+                    new_spans.push(HyperplaneSpan { len: left_len, fill_id: span.fill_id, birth_tick: span.birth_tick });
+                }
+                new_spans.push(HyperplaneSpan { len: 1, fill_id, birth_tick: tick });
+                if right_len > 0 {
+                    new_spans.push(HyperplaneSpan { len: right_len, fill_id: span.fill_id, birth_tick: span.birth_tick });
+                }
+                inserted = true;
+            } else {
+                new_spans.push(*span);
+            }
+            cursor += span.len;
+        }
+        if !inserted {
+            new_spans.push(HyperplaneSpan { len: 1, fill_id, birth_tick: tick });
+        }
+        self.axis_spans[axis] = new_spans;
+
+        for (c, _) in &mut self.overrides {
+            if c[axis] >= insert_idx {
+                c[axis] += 1;
+            }
+        }
+    }
+
+    pub fn remove_hyperplane(&mut self, axis: usize, insert_idx: usize) {
+        self.shape[axis] -= 1;
+        let mut new_spans = Vec::with_capacity(self.axis_spans[axis].len());
+        let mut cursor = 0usize;
+        let mut removed = false;
+
+        for span in &self.axis_spans[axis] {
+            if !removed && insert_idx >= cursor && insert_idx < cursor + span.len {
+                if span.len > 1 {
+                    new_spans.push(HyperplaneSpan { len: span.len - 1, fill_id: span.fill_id, birth_tick: span.birth_tick });
+                }
+                removed = true;
+            } else {
+                new_spans.push(*span);
+            }
+            cursor += span.len;
+        }
+        self.axis_spans[axis] = new_spans;
+
+        for (c, _) in &mut self.overrides {
+            if c[axis] > insert_idx {
+                c[axis] -= 1;
+            }
+        }
+    }
+
+    pub fn run(&mut self, max_ticks: usize) -> (usize, bool) {
+        let total_init = self.total_cells();
+        if total_init == 0 {
+            return (0, true);
+        }
+        let alpha = HyperGlyph::<D>::alphabet_size();
+        let mut reader = 0usize;
+        let mut ticks = 0usize;
+        let zero_coords = [0usize; D];
+        let mut last_pass = self.get(&zero_coords);
+        let mut last_fail = last_pass;
+
+        while reader < self.total_cells() && ticks < max_ticks {
+            let coords = self.coords_from_flat(reader);
+            let curr_id = self.get(&coords);
+            let hg = HyperGlyph::<D>::decode(curr_id);
+
+            let mut failed_axis: Option<(usize, u64)> = None;
+            for axis in 0..D {
+                let mut nb_coords = coords;
+                nb_coords[axis] = nb_coords[axis].saturating_sub(1);
+                let nb_id = self.get(&nb_coords);
+                let nb_v = HyperGlyph::<D>::decode(nb_id).v;
+                if !fast_gate_pass(hg.gates[axis], hg.v, nb_v) && failed_axis.is_none() {
+                    failed_axis = Some((axis, nb_id));
+                }
+            }
+
+            if let Some((axis, back_id)) = failed_axis {
+                let synth_id = match hg.a {
+                    0 => back_id,
+                    1 => last_fail,
+                    2 => last_pass,
+                    3 => curr_id,
+                    _ => {
+                        let base = synthesize_glyph((curr_id % 3125) as u16, (back_id % 3125) as u16, hg.omega) as u64;
+                        (curr_id.wrapping_add(base).wrapping_add(1)) % alpha
+                    }
+                };
+                last_fail = curr_id;
+                let insert_idx = (coords[axis] + hg.offsets[axis] as usize).min(self.shape[axis]);
+                self.insert_hyperplane(axis, insert_idx, synth_id, ticks + 1);
+                self.deltas.push(SpliceDelta { tick: ticks, axis, insert_idx });
+            } else {
+                last_pass = curr_id;
+            }
+
+            reader += 1;
+            ticks += 1;
+        }
+
+        let halted = reader >= self.total_cells();
+        (ticks, halted)
+    }
+
+    pub fn reverse_all(&mut self) {
+        while let Some(d) = self.deltas.pop() {
+            self.remove_hyperplane(d.axis, d.insert_idx);
+        }
+    }
+
+    pub fn evaluate_metrics(&self) -> HyperMetrics {
+        let total = self.total_cells();
+        if total < 2 {
+            return HyperMetrics { k_star: 0, l_star: total, sophistication_c: 0.0, dim_d: D as f64, kappa_f: 0.0, dirs: 0, nested_dirs: 0 };
+        }
+
+        let mut spine_vids = Vec::new();
+        for d in 0..D {
+            for span in &self.axis_spans[d] {
+                spine_vids.push((span.fill_id % 3125) as u16);
+                if spine_vids.len() >= 256 {
+                    break;
+                }
+            }
+        }
+        let grammar = GrammarAnalyzer::analyze_sequence(&spine_vids);
+
+        let mut dirs = 0usize;
+        let mut nested_dirs = 0usize;
+        let mut max_span_jump = 1usize;
+        for d in 0..D {
+            let spans = &self.axis_spans[d];
+            let mut axis_dirs = Vec::new();
+            for i in 0..spans.len() {
+                let hgi = HyperGlyph::<D>::decode(spans[i].fill_id);
+                if hgi.a == 3 || hgi.v == 0 || hgi.v == 4 {
+                    for j in (i + 2)..spans.len().min(i + 32) {
+                        if spans[j].fill_id == spans[i].fill_id {
+                            axis_dirs.push((i, j));
+                            max_span_jump = max_span_jump.max(j - i);
+                            break;
+                        }
+                    }
+                }
+            }
+            dirs += axis_dirs.len();
+            for i in 0..axis_dirs.len() {
+                let (u1, v1) = axis_dirs[i];
+                for j in (i + 1)..axis_dirs.len() {
+                    let (u2, v2) = axis_dirs[j];
+                    if u2 >= v1 { break; }
+                    if u1 < u2 && v2 < v1 { nested_dirs += 1; }
+                }
+            }
+        }
+
+        let avg_deg = (2 * D) as f64 + (dirs as f64) / (spine_vids.len().max(1) as f64);
+        let kappa_f = 4.0 - 2.0 * avg_deg;
+        let eff_diam = ((total as f64).powf(1.0 / (D as f64)) / (max_span_jump as f64).sqrt()).max(1.5);
+        let dim_d = ((total as f64).ln() / eff_diam.ln()).max(D as f64 * 0.5);
+
+        HyperMetrics {
+            k_star: grammar.k_star,
+            l_star: grammar.l_star,
+            sophistication_c: grammar.sophistication,
+            dim_d,
+            kappa_f,
+            dirs,
+            nested_dirs,
+        }
+    }
+}
