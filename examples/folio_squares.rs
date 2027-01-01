@@ -434,6 +434,68 @@ fn wrapped_copy_gate_selects_row_or_column_growth() {
 }
 
 #[test]
+fn last_pass_bit_controls_a_wrapped_branch() {
+    let mut traces = Vec::new();
+    for (bit, expected_axis, expected_landing, next_branch) in [
+        (190, Some(1), [3, 2], ([3, 4], 0, 3, 90)),
+        (192, None, [4, 0], ([4, 2], 1, 4, 192)),
+    ] {
+        let mut seed = vec![34u64; 20];
+        seed[11] = 90;
+        seed[15] = 90;
+        seed[17] = bit;
+        seed[18] = 6586;
+        let mut book = Book::<2>::new([5, 4], seed.clone());
+        let mut events = Vec::new();
+        assert_eq!(book.run_traced(23, |event| events.push(event)), (23, false));
+
+        assert_eq!((events[17].coords, events[17].glyph), ([4, 1], bit));
+        assert_eq!(
+            (events[18].coords, events[18].glyph, events[18].last_pass),
+            ([4, 2], 6586, bit)
+        );
+        assert_eq!(
+            events[18]
+                .splice
+                .map(|write| (write.axis, write.insert_idx, write.fill_id)),
+            Some((1, 4, bit))
+        );
+        assert_eq!(events[19].coords, [3, 4]);
+        assert_eq!(events[19].glyph, bit);
+        assert_eq!(
+            events[19]
+                .splice
+                .map(|write| (write.axis, write.insert_idx, write.fill_id)),
+            expected_axis.map(|axis| (axis, 4, 6586))
+        );
+        assert_eq!(events[20].coords, expected_landing);
+        assert_eq!(events[20].glyph, 34);
+        assert_eq!(
+            (
+                events[22].coords,
+                events[22].glyph,
+                events[22]
+                    .splice
+                    .map(|write| (write.axis, write.insert_idx, write.fill_id))
+            ),
+            (
+                next_branch.0,
+                6586,
+                Some((next_branch.1, next_branch.2, next_branch.3))
+            )
+        );
+        traces.push(events);
+
+        book.reverse_all();
+        assert_eq!(book.shape, [5, 4]);
+        for (index, glyph) in seed.into_iter().enumerate() {
+            assert_eq!(book.get(&[index / 4, index % 4]), glyph);
+        }
+    }
+    assert_eq!(traces[0][..17], traces[1][..17]);
+}
+
+#[test]
 fn embedded_query_copies_the_matching_payload() {
     // The two candidates compare against the request at their shared corner.
     let right_candidate = 6300;
