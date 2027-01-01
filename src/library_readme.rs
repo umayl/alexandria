@@ -43,6 +43,23 @@ fn replace_index(readme: &str, index: &str) -> io::Result<String> {
     Ok(format!("{}{}{}", &readme[..start], index, &readme[end..]))
 }
 
+fn append_scroll_books(out: &mut String, directory: &str, books: &[(Vec<u16>, String)]) {
+    out.push_str("| Seed | Seed |\n|---|---|\n");
+    for row in books.chunks(2) {
+        out.push('|');
+        for (seed, name) in row {
+            out.push_str(&format!(
+                " [{seed:?}](library/wing_1d_scroll/{directory}/{name}) |"
+            ));
+        }
+        for _ in row.len()..2 {
+            out.push_str(" |");
+        }
+        out.push('\n');
+    }
+    out.push('\n');
+}
+
 fn append_hyper_catalog(
     out: &mut String,
     title: &str,
@@ -144,26 +161,15 @@ fn index() -> io::Result<String> {
             books.len()
         ));
         let paginate = books.len() > PAGE_SIZE;
-        for (page, group) in books.chunks(PAGE_SIZE).enumerate() {
+        for group in books.chunks(PAGE_SIZE) {
             if paginate {
-                let first = page * PAGE_SIZE + 1;
-                let last = first + group.len() - 1;
                 out.push_str(&format!(
-                    "<details>\n<summary>Books {first}–{last} · {:?} to {:?}</summary>\n\n",
+                    "<details>\n<summary>Seeds {:?} to {:?}</summary>\n\n",
                     group.first().unwrap().0,
                     group.last().unwrap().0
                 ));
             }
-            for line in group.chunks(8) {
-                let links: Vec<String> = line
-                    .iter()
-                    .map(|(seed, name)| {
-                        format!("[`{:?}`](library/wing_1d_scroll/{directory}/{name})", seed)
-                    })
-                    .collect();
-                out.push_str(&links.join(" · "));
-                out.push_str("\n\n");
-            }
+            append_scroll_books(&mut out, directory, group);
             if paginate {
                 out.push_str("</details>\n\n");
             }
@@ -223,6 +229,23 @@ mod tests {
         assert_eq!(updated, format!("before\n{START} new\n{END}\nafter\n"));
         assert!(replace_index(&format!("{START}\n{START}\n{END}"), &new_index).is_err());
         assert!(replace_index(&format!("{END}\n{START}"), &new_index).is_err());
+    }
+
+    #[test]
+    fn scroll_books_use_aligned_rows_and_keep_the_final_partial_row() {
+        let books = vec![
+            (vec![1], "book_1.md".to_string()),
+            (vec![2, 3], "book_2.md".to_string()),
+            (vec![4], "book_4.md".to_string()),
+        ];
+        let mut output = String::new();
+        append_scroll_books(&mut output, "shelf", &books);
+        assert_eq!(
+            output,
+            "| Seed | Seed |\n|---|---|\n\
+             | [[1]](library/wing_1d_scroll/shelf/book_1.md) | [[2, 3]](library/wing_1d_scroll/shelf/book_2.md) |\n\
+             | [[4]](library/wing_1d_scroll/shelf/book_4.md) | |\n\n"
+        );
     }
 
     #[test]
