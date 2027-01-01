@@ -2,8 +2,8 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
-/// Variable-horizon Book record: stores full unfolded trajectory for finite Books,
-/// or up to user-configured `--horizon` bits for infinite expanders.
+/// Parity of final glyphs (1D) or axis spans (higher dimensions).
+/// Runs that exhaust the tick budget are truncated at `--horizon`.
 #[derive(Debug, Clone)]
 pub struct FlatBookEntry {
     pub dimension: u8,
@@ -291,8 +291,7 @@ impl FlatBookEntry {
 }
 
 impl LibraryIndex {
-    /// Census of Books across the entire index that exhibit nested scoping, generative compression,
-    /// and full internal chaining (`nested_dirs >= 1 && k_star >= 2 && compression_ratio >= 2.0`).
+    /// Counts nested records, recorded expansion >= 2x, and both with at least two grammar rules.
     pub fn chaining_census(&self) -> (usize, usize, usize) {
         let mut with_scopes = 0usize;
         let mut compressors = 0usize;
@@ -318,24 +317,8 @@ impl LibraryIndex {
             ));
         }
 
-        // Complete lossless 1D canonical atom basis (755 quotient atoms, zero arbitrary slicing)
         let mut canonical_atoms: Vec<u16> = (0..crate::RULE_SPACE as u16)
-            .map(|id| crate::hyper::HyperGlyph::<1>::decode(id as u64))
-            .map(|hg| {
-                let mut g = hg.gates[0];
-                let mask = crate::hyper::GATE_MASK_LUT[g as usize][hg.v as usize];
-                if mask == 0b11111 {
-                    return hg.v as u16;
-                }
-                for cand in 0..g {
-                    if crate::hyper::GATE_MASK_LUT[cand as usize][hg.v as usize] == mask {
-                        g = cand;
-                        break;
-                    }
-                }
-                let omega = if hg.a == 4 { hg.omega } else { 0 };
-                crate::Glyph1D { v: hg.v, g, a: hg.a, o: hg.offsets[0], omega }.encode()
-            })
+            .map(|id| crate::hyper::HyperGlyph::<1>::decode(id as u64).canonical_id() as u16)
             .collect();
         canonical_atoms.sort_unstable();
         canonical_atoms.dedup();
@@ -373,7 +356,7 @@ impl LibraryIndex {
                                     .collect();
                                 if out_bits.windows(target_bits.len()).any(|w| w == target_bits) {
                                     return Some((
-                                        "Compressed [Unpacker || Canonical_Seed] (T^-1=true)".to_string(),
+                                        "Compressed [Unpacker || Canonical_Seed]".to_string(),
                                         vec![u0 as u64, u1 as u64, s0 as u64, s1 as u64],
                                     ));
                                 }
@@ -434,11 +417,12 @@ impl LibraryIndex {
 
     pub fn compose_pipeline(&self, books: &[&[u16]], max_ticks: usize) -> (Vec<u16>, bool, bool) {
         let seed: Vec<u16> = books.iter().flat_map(|b| b.iter().copied()).collect();
-        let mut scroll = crate::Scroll::from_glyphs(seed.clone());
+        let initial = crate::Scroll::from_glyphs(seed);
+        let mut scroll = initial.clone();
         let (_, halted) = scroll.run(max_ticks);
         let terminal = scroll.glyphs.clone();
         scroll.reverse_all();
-        let reversible = scroll.glyphs == seed;
+        let reversible = scroll == initial;
         (terminal, halted, reversible)
     }
 }

@@ -561,11 +561,12 @@ fn cmd_inspect(args: &[String]) {
     }
     if seed.is_empty() { eprintln!("Usage: cargo run --release -- inspect <glyphs...> [--ticks 1000]"); return; }
     let rec = evaluate_book_full(seed.clone(), max_ticks);
-    let mut rev = Scroll::from_glyphs(seed.clone());
+    let initial = Scroll::from_glyphs(seed);
+    let mut rev = initial.clone();
     rev.run(max_ticks);
     rev.reverse_all();
     println!("=== Book Dossier: {:?} ===\n  Regime: {} | Halted={} | Ticks={} | Len={}\n  k*={}, L*={}, Dim D={:.3}, kappa_F={:.3}, Dirs={}, Nested={} | T^-1 Exact={}",
-        rec.seed, rec.regime, rec.halted, rec.ticks, rec.final_len, rec.k_star, rec.l_star, rec.dim_d, rec.kappa_f, rec.dirs, rec.nested_dirs, rev.glyphs == seed);
+        rec.seed, rec.regime, rec.halted, rec.ticks, rec.final_len, rec.k_star, rec.l_star, rec.dim_d, rec.kappa_f, rec.dirs, rec.nested_dirs, rev == initial);
 }
 
 fn main() {

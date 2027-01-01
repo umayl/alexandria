@@ -112,12 +112,15 @@ pub fn synthesize_1d_law(
         })
     });
     if let Some(prog) = found_prog {
-        let (inp0, _) = &train_pairs[0];
-        let mut scroll0 = prog.clone();
-        scroll0.extend(inp0.iter().map(|b| sym_to_vid[b]));
-        let mut tape = Scroll::from_glyphs(scroll0.clone());
-        tape.run(max_ticks);
-        tape.reverse_all();
+        let reversible_verified = train_pairs.iter().all(|(input, _)| {
+            let mut seed = prog.clone();
+            seed.extend(input.iter().map(|b| sym_to_vid[b]));
+            let initial = Scroll::from_glyphs(seed);
+            let mut tape = initial.clone();
+            tape.run(max_ticks);
+            tape.reverse_all();
+            tape == initial
+        });
 
         let book_seed: Vec<u64> = prog.iter().map(|&v| v as u64).collect();
         let symbol_map = sym_to_vid.into_iter().map(|(k, v)| (k, v as u64)).collect();
@@ -126,7 +129,7 @@ pub fn synthesize_1d_law(
             book_seed,
             symbol_map,
             train_accuracy: 1.0,
-            reversible_verified: tape.glyphs == scroll0,
+            reversible_verified,
         });
     }
     None

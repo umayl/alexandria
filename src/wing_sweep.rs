@@ -1,4 +1,4 @@
-use alexandria::hyper::{fast_gate_pass, Book, HyperGlyph, GATE_MASK_LUT};
+use alexandria::hyper::{fast_gate_pass, Book, HyperGlyph};
 use alexandria::query::FlatBookEntry;
 use std::collections::HashSet;
 use std::thread;
@@ -45,43 +45,6 @@ impl Rng64 {
 }
 
 #[inline(always)]
-pub fn canonicalize_glyph<const D: usize>(gid: u64) -> u64 {
-    let mut hg = HyperGlyph::<D>::decode(gid);
-    let mut globally_inert = true;
-    let v_idx = hg.v as usize;
-
-    for d in 0..D {
-        let mask = GATE_MASK_LUT[hg.gates[d] as usize][v_idx];
-        if mask != 0b11111 {
-            globally_inert = false;
-        }
-        for cand_g in 0..hg.gates[d] {
-            if GATE_MASK_LUT[cand_g as usize][v_idx] == mask {
-                hg.gates[d] = cand_g;
-                break;
-            }
-        }
-    }
-
-    if globally_inert {
-        return hg.v as u64;
-    }
-    if hg.a != 4 {
-        hg.omega = 0;
-    }
-
-    let mut id = hg.omega as u64;
-    for d in (0..D).rev() {
-        id = id * 5 + hg.offsets[d] as u64;
-    }
-    id = id * 5 + hg.a as u64;
-    for d in (0..D).rev() {
-        id = id * 5 + hg.gates[d] as u64;
-    }
-    id * 5 + hg.v as u64
-}
-
-#[inline(always)]
 fn has_active_transition<const D: usize>(n: usize, cells: &[u64]) -> bool {
     let total = cells.len();
     for idx in 0..total {
@@ -123,13 +86,13 @@ pub fn sweep_wing<const D: usize>(max_n_cap: usize, rollout_ticks: usize, horizo
 
     let mut canonical_set = HashSet::new();
     for gid in 0..alpha {
-        canonical_set.insert(canonicalize_glyph::<D>(gid));
+        canonical_set.insert(HyperGlyph::<D>::decode(gid).canonical_id());
     }
     let mut canonical_atoms: Vec<u64> = canonical_set.into_iter().collect();
     canonical_atoms.sort_unstable();
 
     println!(
-        "\n  Sweeping {}D Wing: Raw 5^{} = {} -> {} exact canonical atoms (100% zero-loss quotient)",
+        "\n  Sweeping {}D Wing: Raw 5^{} = {} -> {} local gate representatives",
         D,
         2 * D + 3,
         alpha,
@@ -194,7 +157,7 @@ pub fn sweep_wing<const D: usize>(max_n_cap: usize, rollout_ticks: usize, horizo
     }
 
     println!(
-        "    1^{} Exhaustive (100% Zero-Loss): {} distinct behavioral & structural classes.",
+        "    1^{} active representatives: {} distinct behavioral & structural classes.",
         D,
         all_distinct.len()
     );
