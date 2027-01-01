@@ -2,6 +2,7 @@ pub mod hyper;
 pub mod inverse;
 pub mod query;
 pub mod universal;
+pub mod universal_3d;
 
 pub const RULE_SPACE: usize = 3125;
 
