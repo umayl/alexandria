@@ -237,4 +237,48 @@ mod tests {
         }
         assert!(trapped > 500, "{trapped}");
     }
+
+    /// The square seed widened to h x w: blanks, a row trigger at (0, 1), the marker at (h - 1, 0).
+    /// `Wrap.lean` predicts the split at the marker's first firing, where w - r = w - h. At or below
+    /// zero the wrap re-reads the new trigger, a row follows every column and w - r never moves. Above
+    /// zero the wrap lands past the trigger and the marker pumps columns forever.
+    #[test]
+    fn widened_square_seeds_split_at_the_wrap_threshold() {
+        for h in 2..=7usize {
+            for w in 2..=9usize {
+                let d = w as isize - h as isize;
+                if d < -2 {
+                    continue;
+                }
+                let mut cells = vec![34u64; h * w];
+                cells[1] = 895;
+                cells[(h - 1) * w] = 6436;
+                let mut book = Folio::new([h, w], cells.clone());
+                let (ticks, halted) = book.run(3000);
+                assert!(!halted, "{h}x{w}");
+                let path = reader_path([h, w], &book, ticks);
+                let (first, rest) = book.deltas.split_first().unwrap();
+                assert_eq!((first.tick, first.axis, first.insert_idx), (1, 0, 1), "{h}x{w}");
+                let mut width = w;
+                for (i, s) in rest.iter().enumerate() {
+                    let (r, c) = path[s.tick];
+                    let column = d > 0 || i % 2 == 0;
+                    assert_eq!(s.axis, usize::from(column), "{h}x{w} splice {i}");
+                    if column {
+                        assert_eq!((c, s.insert_idx), (0, 2), "{h}x{w} splice {i}");
+                        if d <= 0 {
+                            assert_eq!(width as isize - r as isize, d, "{h}x{w} splice {i}");
+                        }
+                        width += 1;
+                    }
+                }
+                assert!(rest.len() > 20, "{h}x{w}");
+                book.reverse_all();
+                assert_eq!(book.shape, [h, w]);
+                for (i, &glyph) in cells.iter().enumerate() {
+                    assert_eq!(book.get(&[i / w, i % w]), glyph, "{h}x{w}");
+                }
+            }
+        }
+    }
 }

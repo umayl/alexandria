@@ -360,7 +360,16 @@ Three things are **not** formalized. The Lean model mirrors the Rust model; it i
 
 **A one-row wrap compares the width to the row.** Suppose the reader lands one row up. It then reads the column it just inserted at $c+o_1$ again exactly when $w+2 \le r+o_1$ (`rereads_new_column`). The new column is the newest slice, so outside the seed cells it shows its fill in every row. So whether the fill is read again depends only on $w-r$. That difference rises by one with every column insertion and falls by one with every row inserted above the marker. It behaves like a counter with a threshold test. The square seed reads its marker at $w=r=n$ with $o_1=2$, exactly on the threshold, and keeps $w-r$ fixed; it never uses the difference as a counter.
 
-This is one counter, not a machine. The width and the row index are shared by the whole grid, so a second counter cannot simply be another such difference. Any simulation would also have to keep the finite control intact across every wrap.
+**The threshold test is real, but the square family only crosses it one way.** Widen the square seed to $h \times w$: `34` everywhere, `895` at $(0,1)$, `6436` at $(h-1, 0)$. The first splice inserts a row at tick 1. After that, the marker sits at row $r=h$, so $w-r$ starts at $d=w-h$. A [test](src/universal.rs) checks every $2 \le h \le 7$, $2 \le w \le 9$ with $d \ge -2$ for 3,000 reads, then reverses each run to its seed.
+
+- **$d \ge 1$:** every later splice is a column at index 2, fired from column 0. No row is ever inserted again. The loop is a pure pump.
+- **$-2 \le d \le 0$:** column and row splices alternate. Every column fires from column 0 with $w-r=d$ exactly, so the difference is held fixed, as in the square seed.
+
+So the family tests the threshold, but the $d \ge 1$ side is absorbing. Once across, it never comes back, so nothing here decrements a counter that has been incremented. Runs with $d \le -3$ wrap more than one row and depend on $w$ as well as $d$. They are not in the test.
+
+**A second counter cannot live on one axis.** An insertion at index $k$ sends every seed-cell coordinate $x \ge k$ to $x+1$ and grows the axis by one. The engine clamps $k$ to the axis length. [`Universal.lean`](proofs/Universal.lean) proves the consequence for any sequence of insertions on one axis: every distance between seed cells on that axis never shrinks (`shifts_gap`). The distance from a seed cell to the far boundary never shrinks either (`below_grows`). So $h-r$, the rows below a marker, and the row spacing between two markers can only count up. A counter that can fall must compare quantities on different axes, as $w-r$ does. Two markers $X$ and $Y$ do give a second such difference. But each marker's landing test reads $w - r + c$, so $Y$'s test equals $X$'s plus (column gap − row gap). The second quantity is only ever tested added to the first, and both gaps can only grow. This is argued from the landing law, not proven.
+
+This is one counter, not a machine. Any simulation would also have to keep the finite control intact across every wrap.
 
 No construction of a counter machine, tag system, or two-stack machine exists here. Sweeping small seeds cannot settle the question. A $2\times2$ Folio restricted to $o_1=0$ already has about $6\times10^{16}$ seeds, and no finite run shows either universality or its absence.
 
