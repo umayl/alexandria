@@ -353,10 +353,14 @@ Until the first column insertion, the width is fixed. Every inserted row is unif
 
 Three things are **not** formalized. The Lean model mirrors the Rust model; it is not linked to the engine. The finiteness of the control is argued, not proven. The decidability of pushdown reachability is cited, not proven.
 
-**Column insertions are where universality would have to live.** The reader's flat address equals the tick. A column inserted at $(r, c)$ therefore sends the next read to column $c+1-r$ of row $r$, or into the tail of earlier rows when $c+1<r$. The two cases behave very differently.
+**Column insertions are where universality would have to live.** The reader's flat address equals the tick. A column inserted at $(r, c)$ adds one cell to every row above, so the reader falls back $r$ cells. [`Wrap.lean`](proofs/Wrap.lean) proves where it lands. In width $w+1$, it lands $q$ rows up, at column $c+1+q(w+1)-r$, for the unique $q$ that keeps that column in range. The two main cases behave very differently.
 
 - **No wrap** ($c \ge r-1$, $r \ge 1$, insertion right of the cell). Suppose every splice since the reader entered row $r$ came from row $r$ and inserted no row at or above it. Then the reader re-reads cells that already passed with unchanged neighbors. The run never halts and never leaves columns $c+1-r..c$ of row $r$. A [test](src/universal.rs) checks this on 5,000 random seeds. It is not proven. Two weaker versions failed against the engine: one ignored vertical splices made earlier in the row, and the other ignored column insertions made from lower rows.
 - **Wrap** ($c < r-1$). This case is productive. The marker `6436` in the [square seed](#ivb-square-number-sequence) uses $o_1=2$ at $(n, 0)$ with $n \ge 2$. So restricting column insertions to $o_1=0$ would exclude the one mechanism proven to produce unbounded structure.
+
+**A one-row wrap compares the width to the row.** Suppose the reader lands one row up. It then reads the column it just inserted at $c+o_1$ again exactly when $w+2 \le r+o_1$ (`rereads_new_column`). The new column is the newest slice, so outside the seed cells it shows its fill in every row. So whether the fill is read again depends only on $w-r$. That difference rises by one with every column insertion and falls by one with every row inserted above the marker. It behaves like a counter with a threshold test. The square seed reads its marker at $w=r=n$ with $o_1=2$, exactly on the threshold, and keeps $w-r$ fixed; it never uses the difference as a counter.
+
+This is one counter, not a machine. The width and the row index are shared by the whole grid, so a second counter cannot simply be another such difference. Any simulation would also have to keep the finite control intact across every wrap.
 
 No construction of a counter machine, tag system, or two-stack machine exists here. Sweeping small seeds cannot settle the question. A $2\times2$ Folio restricted to $o_1=0$ already has about $6\times10^{16}$ seeds, and no finite run shows either universality or its absence.
 
