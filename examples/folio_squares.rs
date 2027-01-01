@@ -712,6 +712,51 @@ fn binary_word_is_rescanned_twice_between_squares() {
 }
 
 #[test]
+fn earlier_bit_can_change_a_later_write_but_disrupt_the_rescan() {
+    for (bit, first_branch, expected_writes) in [
+        (
+            3335,
+            Some((1, 1, 3335, 2696)),
+            vec![(29, 3335), (41, 3335), (130, 5821)],
+        ),
+        (3337, None, vec![(19, 3335), (29, 3335), (41, 3335)]),
+    ] {
+        let mut seed = vec![34; 16];
+        seed.extend([bit, 1242, 3335, 3124]);
+        let mut book = Book::new([5, 4], seed.clone());
+        let mut branch = None;
+        let mut writes = Vec::new();
+        let result = book.run_traced(256, |e| {
+            if e.tick == 17 {
+                assert_eq!((e.coords, e.glyph, e.last_pass), ([4, 1], 1242, bit));
+                branch = Some(
+                    e.splice
+                        .map(|w| (w.axis, w.insert_idx, w.back_id, w.fill_id)),
+                );
+            }
+            if e.glyph == 3124 {
+                if let Some(w) = e.splice {
+                    if w.axis == 1 {
+                        writes.push((e.tick, w.fill_id));
+                    }
+                }
+            }
+        });
+        assert_eq!(result, (256, false));
+        assert_eq!(branch, Some(first_branch));
+        assert_eq!(&writes[..3], expected_writes);
+        if bit == 3337 {
+            assert!(writes.iter().all(|&(_, fill)| fill == 3335));
+        }
+        book.reverse_all();
+        assert_eq!(book.shape, [5, 4]);
+        for (i, glyph) in seed.into_iter().enumerate() {
+            assert_eq!(book.get(&[i / 4, i % 4]), glyph);
+        }
+    }
+}
+
+#[test]
 fn synthesized_glyph_can_be_copied_and_trigger_growth() {
     let mut seed = vec![34u64; 16];
     seed[11] = 1126;
