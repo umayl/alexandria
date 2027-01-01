@@ -1,6 +1,7 @@
 pub mod hyper;
 pub mod inverse;
 pub mod query;
+pub mod universal;
 
 pub const RULE_SPACE: usize = 3125;
 
@@ -40,7 +41,7 @@ impl Glyph1D {
 }
 
 #[inline(always)]
-pub fn eval_gate(g: u8, x: u8, y: u8) -> bool {
+pub const fn eval_gate(g: u8, x: u8, y: u8) -> bool {
     match g {
         0 => x == y,
         1 => x >= y,
@@ -129,7 +130,7 @@ impl GrammarAnalyzer {
         }
     }
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scroll {
     pub glyphs: Vec<u16>,
     pub reader: usize,
@@ -199,13 +200,14 @@ impl Scroll {
 
     pub fn reverse_all(&mut self) {
         while let Some(idx) = self.deltas.pop() {
-            if idx < self.glyphs.len() {
-                self.glyphs.remove(idx);
-                self.visit_counts.remove(idx);
-            }
+            self.glyphs.remove(idx);
+            self.visit_counts.remove(idx);
         }
         self.reader = 0;
         self.ticks = 0;
+        self.last_pass = self.glyphs.first().copied().unwrap_or(0);
+        self.last_fail = self.last_pass;
+        self.visit_counts.fill(0);
     }
 
     pub fn detect_directories(&self) -> Vec<(usize, usize)> {
@@ -274,5 +276,26 @@ impl Scroll {
         let max_v = *self.visit_counts.iter().max().unwrap_or(&1) as f64;
         let avg_v = (self.visit_counts.iter().map(|&c| c as f64).sum::<f64>() / (self.visit_counts.len() as f64)).max(0.1);
         (max_v / avg_v).max(1.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewind_restores_registers_and_visits_before_replay() {
+        let initial = Scroll::from_glyphs(vec![0, 6, 36]);
+        let mut scroll = initial.clone();
+        assert_eq!(scroll.run(3), (3, false));
+        assert_eq!(scroll.glyphs, [0, 6, 0, 36]);
+        let interrupted = scroll.clone();
+        scroll.reverse_all();
+        assert_eq!(scroll, initial);
+        scroll.run(3);
+        assert_eq!(scroll, interrupted);
+        assert_eq!(scroll.run(1), (1, true));
+        scroll.reverse_all();
+        assert_eq!(scroll, initial);
     }
 }

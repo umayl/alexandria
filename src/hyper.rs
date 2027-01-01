@@ -1,4 +1,4 @@
-use crate::{synthesize_glyph, GrammarAnalyzer};
+use crate::{eval_gate, synthesize_glyph, GrammarAnalyzer};
 
 /// Compile-time 5-bit truth-mask LUT: bit `nb_v` is 1 iff `eval_gate(g, v, nb_v)` is true.
 const fn build_gate_mask_lut() -> [[u8; 5]; 5] {
@@ -10,22 +10,7 @@ const fn build_gate_mask_lut() -> [[u8; 5]; 5] {
             let mut mask = 0u8;
             let mut y = 0usize;
             while y < 5 {
-                let pass = match g {
-                    0 => x == y,
-                    1 => x >= y,
-                    2 => x != y,
-                    3 => ((x ^ y) & 1) == 0,
-                    4 => {
-                        let a = x + 1;
-                        let b = y + 1;
-                        (a == 2 && (b == 2 || b == 4))
-                            || (a == 3 && b == 3)
-                            || (a == 4 && (b == 2 || b == 4))
-                            || (a == 5 && b == 5)
-                    }
-                    _ => false,
-                };
-                if pass {
+                if eval_gate(g as u8, x as u8, y as u8) {
                     mask |= 1 << y;
                 }
                 y += 1;
@@ -79,6 +64,50 @@ impl<const D: usize> HyperGlyph<D> {
         }
         let omega = (id % 5) as u8;
         Self { raw_id, v, gates, a, offsets, omega }
+    }
+
+    /// Preserves local gate decisions, not arithmetic on raw glyph IDs.
+    pub fn canonical_id(mut self) -> u64 {
+        let mut always_passes = true;
+        for gate in &mut self.gates {
+            let mask = GATE_MASK_LUT[*gate as usize][self.v as usize];
+            always_passes &= mask == 0b11111;
+            for candidate in 0..*gate {
+                if GATE_MASK_LUT[candidate as usize][self.v as usize] == mask {
+                    *gate = candidate;
+                    break;
+                }
+            }
+        }
+        if always_passes {
+            self.a = 0;
+            self.offsets.fill(0);
+        }
+        let mut id = if self.a == 4 { self.omega as u64 } else { 0 };
+        for offset in self.offsets.iter().rev() {
+            id = id * 5 + *offset as u64;
+        }
+        id = id * 5 + self.a as u64;
+        for gate in self.gates.iter().rev() {
+            id = id * 5 + *gate as u64;
+        }
+        id * 5 + self.v as u64
+    }
+}
+
+/// Fill of the hyperplane a failing glyph inserts; `back_id` is its neighbor on the failing axis.
+#[inline(always)]
+pub fn splice_fill<const D: usize>(hg: &HyperGlyph<D>, back_id: u64, last_pass: u64, last_fail: u64) -> u64 {
+    let curr_id = hg.raw_id;
+    match hg.a {
+        0 => back_id,
+        1 => last_fail,
+        2 => last_pass,
+        3 => curr_id,
+        _ => {
+            let base = synthesize_glyph((curr_id % 3125) as u16, (back_id % 3125) as u16, hg.omega) as u64;
+            (curr_id.wrapping_add(base).wrapping_add(1)) % HyperGlyph::<D>::alphabet_size()
+        }
     }
 }
 
@@ -252,11 +281,19 @@ impl<const D: usize> Book<D> {
     }
 
     pub fn run(&mut self, max_ticks: usize) -> (usize, bool) {
+        self.run_observed(max_ticks, |_, _| {})
+    }
+
+    /// Observe the zero-based tick and current glyph before each gate evaluation.
+    pub fn run_observed(
+        &mut self,
+        max_ticks: usize,
+        mut observe: impl FnMut(usize, u64),
+    ) -> (usize, bool) {
         let total_init = self.total_cells();
         if total_init == 0 {
             return (0, true);
         }
-        let alpha = HyperGlyph::<D>::alphabet_size();
         let mut reader = 0usize;
         let mut ticks = 0usize;
         let zero_coords = [0usize; D];
@@ -266,6 +303,7 @@ impl<const D: usize> Book<D> {
         while reader < self.total_cells() && ticks < max_ticks {
             let coords = self.coords_from_flat(reader);
             let curr_id = self.get(&coords);
+            observe(ticks, curr_id);
             let hg = HyperGlyph::<D>::decode(curr_id);
 
             let mut failed_axis: Option<(usize, u64)> = None;
@@ -280,16 +318,7 @@ impl<const D: usize> Book<D> {
             }
 
             if let Some((axis, back_id)) = failed_axis {
-                let synth_id = match hg.a {
-                    0 => back_id,
-                    1 => last_fail,
-                    2 => last_pass,
-                    3 => curr_id,
-                    _ => {
-                        let base = synthesize_glyph((curr_id % 3125) as u16, (back_id % 3125) as u16, hg.omega) as u64;
-                        (curr_id.wrapping_add(base).wrapping_add(1)) % alpha
-                    }
-                };
+                let synth_id = splice_fill(&hg, back_id, last_pass, last_fail);
                 last_fail = curr_id;
                 let insert_idx = (coords[axis] + hg.offsets[axis] as usize).min(self.shape[axis]);
                 self.insert_hyperplane(axis, insert_idx, synth_id, ticks + 1);
@@ -371,6 +400,68 @@ impl<const D: usize> Book<D> {
             kappa_f,
             dirs,
             nested_dirs,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check_representatives<const D: usize>() {
+        let mut distinct = 0;
+        for id in 0..HyperGlyph::<D>::alphabet_size() {
+            let glyph = HyperGlyph::<D>::decode(id);
+            let rep = HyperGlyph::<D>::decode(glyph.clone().canonical_id());
+            distinct += usize::from(rep.raw_id == id);
+            assert_eq!(rep.clone().canonical_id(), rep.raw_id);
+            assert_eq!(glyph.v, rep.v);
+            let mut can_fail = false;
+            for d in 0..D {
+                for neighbor in 0..5 {
+                    let passes = eval_gate(glyph.gates[d], glyph.v, neighbor);
+                    assert_eq!(fast_gate_pass(rep.gates[d], rep.v, neighbor), passes);
+                    can_fail |= !passes;
+                }
+            }
+            if can_fail {
+                assert_eq!(glyph.a, rep.a);
+                assert_eq!(glyph.offsets, rep.offsets);
+                if glyph.a == 4 {
+                    assert_eq!(glyph.omega, rep.omega);
+                }
+            }
+        }
+        let masks = 5 * 4usize.pow(D as u32);
+        assert_eq!(distinct, (masks - 1) * 9 * 5usize.pow(D as u32) + 1);
+    }
+
+    #[test]
+    fn local_representatives_preserve_every_gate_in_catalog_dimensions() {
+        check_representatives::<1>();
+        check_representatives::<2>();
+        check_representatives::<3>();
+    }
+
+    #[test]
+    fn local_equivalence_does_not_imply_equal_runs() {
+        let rep = HyperGlyph::<1>::decode(230).canonical_id();
+        let mut raw = crate::Scroll::from_glyphs(vec![1, 230]);
+        let mut reduced = crate::Scroll::from_glyphs(vec![1, rep as u16]);
+        assert_eq!(raw.run(3), (3, true));
+        assert_eq!(reduced.run(3), (3, false));
+    }
+
+    #[test]
+    fn rewind_restores_seed_overrides_after_splices_on_both_axes() {
+        let cells = vec![0, 376, 377, 3];
+        let mut book = Folio::from_nd_cube(2, cells.clone());
+        book.run(4);
+        assert!(book.shape.iter().all(|&side| side > 2));
+        book.reverse_all();
+        assert_eq!(book.shape, [2, 2]);
+        for (i, glyph) in cells.into_iter().enumerate() {
+            assert_eq!(book.get(&[i / 2, i % 2]), glyph);
         }
     }
 }
