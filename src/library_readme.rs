@@ -3,8 +3,8 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-const START: &str = "<!-- library-index:start -->";
-const END: &str = "<!-- library-index:end -->";
+const START: &str = "<details>\n<summary>Wing I ·";
+const END: &str = "\n</details>\n\n## Contents";
 const PAGE_SIZE: usize = 100;
 
 fn invalid(message: impl Into<String>) -> io::Error {
@@ -32,20 +32,64 @@ fn seed_from_title(text: &str) -> io::Result<Vec<u16>> {
 fn replace_index(readme: &str, index: &str) -> io::Result<String> {
     if readme.matches(START).count() != 1 || readme.matches(END).count() != 1 {
         return Err(invalid(
-            "README must contain exactly one pair of library index markers",
+            "README must contain exactly one library index and contents boundary",
         ));
     }
-    let start = readme.find(START).unwrap() + START.len();
+    let start = readme.find(START).unwrap();
     let end = readme.find(END).unwrap();
     if start > end {
-        return Err(invalid("README library index markers are out of order"));
+        return Err(invalid("README library index boundaries are out of order"));
     }
-    Ok(format!(
-        "{}\n{}\n{}",
-        &readme[..start],
-        index,
-        &readme[end..]
-    ))
+    Ok(format!("{}{}{}", &readme[..start], index, &readme[end..]))
+}
+
+fn append_hyper_catalog(
+    out: &mut String,
+    title: &str,
+    path: &str,
+    catalog: &str,
+) -> io::Result<()> {
+    let mut lines = catalog
+        .lines()
+        .skip_while(|line| !line.starts_with("| Seed Cube |"));
+    let header = lines
+        .next()
+        .ok_or_else(|| invalid(format!("missing catalog table in {path}")))?;
+    let separator = lines
+        .next()
+        .filter(|line| line.starts_with("|---"))
+        .ok_or_else(|| invalid(format!("invalid catalog table in {path}")))?;
+    let rows: Vec<_> = lines.take_while(|line| line.starts_with('|')).collect();
+    if rows.is_empty() {
+        return Err(invalid(format!("empty catalog table in {path}")));
+    }
+    out.push_str(&format!(
+        "<details>\n<summary>{title} · {} sampled runs</summary>\n\n",
+        rows.len()
+    ));
+    out.push_str(&format!("[Open the full catalog]({path})\n\n"));
+    if catalog.contains("**Snapshot limitation:**") {
+        out.push_str("This sample predates the correction to always-passing representatives.\n\n");
+    }
+    out.push_str("These entries are catalog rows, not individual Book pages.\n\n");
+    for (page, group) in rows.chunks(50).enumerate() {
+        let first = page * 50 + 1;
+        let last = first + group.len() - 1;
+        out.push_str(&format!(
+            "<details>\n<summary>Runs {first}–{last}</summary>\n\n"
+        ));
+        out.push_str(header);
+        out.push('\n');
+        out.push_str(separator);
+        out.push('\n');
+        for row in group {
+            out.push_str(row);
+            out.push('\n');
+        }
+        out.push_str("\n</details>\n\n");
+    }
+    out.push_str("</details>\n\n");
+    Ok(())
 }
 
 fn index() -> io::Result<String> {
@@ -127,13 +171,23 @@ fn index() -> io::Result<String> {
         out.push_str("</details>\n\n");
     }
     out.push_str("</details>\n\n");
-    out.push_str("[Wing II · Folio catalog](library/wing_2d_folio/TOP_FOLIOS.md) · ");
-    out.push_str("[Wing III · Codex catalog](library/wing_3d_codex/TOP_CODICES.md)\n");
+    append_hyper_catalog(
+        &mut out,
+        "Wing II · 2D Folios",
+        "library/wing_2d_folio/TOP_FOLIOS.md",
+        &fs::read_to_string("library/wing_2d_folio/TOP_FOLIOS.md")?,
+    )?;
+    append_hyper_catalog(
+        &mut out,
+        "Wing III · 3D Codices",
+        "library/wing_3d_codex/TOP_CODICES.md",
+        &fs::read_to_string("library/wing_3d_codex/TOP_CODICES.md")?,
+    )?;
     Ok(out)
 }
 
 pub fn update(check: bool) -> io::Result<()> {
-    let original = fs::read_to_string("README.md")?;
+    let original = fs::read_to_string("README.md")?.replace("\r\n", "\n");
     let updated = replace_index(&original, &index()?)?;
     if check && original != updated {
         return Err(invalid("out of date; run `cargo run -- readme-index`"));
@@ -162,11 +216,38 @@ mod tests {
     }
 
     #[test]
-    fn replacement_preserves_surrounding_text_and_requires_unique_markers() {
-        let readme = format!("before\n{START}\nold\n{END}\nafter\n");
-        let updated = replace_index(&readme, "new").unwrap();
-        assert_eq!(updated, format!("before\n{START}\nnew\n{END}\nafter\n"));
-        assert!(replace_index(&format!("{START}\n{START}\n{END}"), "new").is_err());
-        assert!(replace_index(&format!("{END}\n{START}"), "new").is_err());
+    fn replacement_preserves_surrounding_text_and_requires_unique_boundaries() {
+        let readme = format!("before\n{START} old\n{END}\nafter\n");
+        let new_index = format!("{START} new\n");
+        let updated = replace_index(&readme, &new_index).unwrap();
+        assert_eq!(updated, format!("before\n{START} new\n{END}\nafter\n"));
+        assert!(replace_index(&format!("{START}\n{START}\n{END}"), &new_index).is_err());
+        assert!(replace_index(&format!("{END}\n{START}"), &new_index).is_err());
+    }
+
+    #[test]
+    fn hyper_catalog_pages_preserve_rows_and_snapshot_warning() {
+        let rows: Vec<_> = (0..51).map(|i| format!("| `{i}` | value |")).collect();
+        let table = format!("| Seed Cube | Preview |\n|---|---|\n{}\n", rows.join("\n"));
+        let mut output = String::new();
+        append_hyper_catalog(
+            &mut output,
+            "Wing II",
+            "catalog.md",
+            &format!("**Snapshot limitation:** old\n\n{table}"),
+        )
+        .unwrap();
+        assert!(output.contains("51 sampled runs"));
+        assert!(output.contains("Runs 1–50"));
+        assert!(output.contains("Runs 51–51"));
+        assert!(output.contains("predates the correction"));
+        for row in &rows {
+            assert_eq!(output.matches(row).count(), 1);
+        }
+
+        output.clear();
+        append_hyper_catalog(&mut output, "Wing II", "catalog.md", &table).unwrap();
+        assert!(!output.contains("predates the correction"));
+        assert!(append_hyper_catalog(&mut output, "Wing II", "catalog.md", "no table").is_err());
     }
 }
