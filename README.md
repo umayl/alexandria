@@ -5,44 +5,40 @@
 
 *God does not play dice with the universe.* — After [Albert Einstein, letter to Max Born, 4 December 1926](https://physicstoday.aip.org/letters/albert-einstein-to-max-born-1)
 
-Determinism fixes what follows from an initial state. It does not imply that what follows must eventually repeat.
+Determinism fixes what follows from an initial state. It does not tell us how much of the past remains available to shape what follows, or whether the resulting behavior must repeat.
 
-Alexandria is a deterministic rewriting system in which every symbol ever written survives. Each symbol, or *glyph*, encodes both a value and an instruction. When a comparison with a neighbor fails, the reader inserts new material without overwriting the old. The resulting record can grow without bound.
+Alexandria examines that distinction in a system that never overwrites its own history. Ordinarily, a cell changes by replacing one value with another. Here, a failed comparison inserts new material instead: the old cells move, but their glyphs survive. Each glyph carries both a value and an instruction, and a single reader decides what happens next.
 
-**How much of that record can still influence the future?**
+Keeping everything, however, is not the same as being able to use everything. On a one-dimensional tape, the reader advances at least as fast as the tape grows. The part still capable of affecting the next decision stays bounded for each finite seed. Give the same reader a grid, and inserting a column changes the width of *every* row. The next flat address can now fall back into a row already crossed. The past has not been overwritten, but the geometry has changed how the reader meets it.
 
-In one dimension, the reader advances at least as fast as the tape grows. In two, a single insertion can change the width of every row, and therefore the meaning of the reader's next address. The distinction is visible in a single bit: the parity of the current glyph's value, recorded **before** its instruction runs.
+That is **Alexandria**: a deterministic rewriting system for studying the relationship between preserved structure, dimensionality and computation. Its executions can be reversed using the resulting state and an ordered splice log. The Rust implementation explores the system; the Lean proofs establish specific properties of mathematical models of its rules.
 
-- **One dimension.** Every finite seed either halts or produces an eventually periodic read stream. Halting is decidable by exact comparison of the states that can still affect the reader. [Argument](#iia-finite-frontier) · [Lean proof](proofs/Scroll.lean)
-- **Two dimensions.** A $2\times2$ seed runs forever and produces a `1` precisely at ticks $4,9,16,25,\ldots$. The gaps grow without bound. No finite one-dimensional seed can produce this infinite stream. [Construction](#ivb-square-number-sequence) · [Lean proof](proofs/Folio.lean)
-- **Three and higher dimensions.** The square sequence persists in every $D\ge2$. A fixed $2\times2\times2$ Codex also has a Lean-proven, indefinitely repeating three-axis insertion cycle, giving at least $(k+3)^3$ logical cells after $8+3k$ reads. No Codex with side lengths summing to $S$ can exceed $(S+t)^3/27$ cells after $t$ reads, so the cycle attains the optimal leading constant $t^3/27$. Separately, an extremal construction gives the exact maximum volume attainable from $N$ cells in the first $N$ ticks. [Embedding and 3D cycle](#ive-codex-and-higher-dimensional-embeddings) · [Volume bound](#ivf-extremal-volume-growth)
+The distinction appears in a single bit: the parity of the glyph read before its instruction runs. In one dimension, every finite seed either halts or eventually repeats its read stream. In two, the following four-glyph seed runs forever and reads an odd-valued glyph precisely at ticks $4,9,16,25,\ldots$:
 
-The [Rust census](#iii-exhaustive-1d-census) classifies all **9,768,750** one- and two-glyph Scrolls without a tick cutoff. The [sequence experiment](examples/folio_squares.rs) checks **1,000,000 reads each** in 2D and 3D. Neither result depends on the sampled library.
-
-## Reproduction
-
-From the repository root, with Rust and Cargo:
-
-```powershell
-cargo run --release -- inspect 270 1249 --ticks 23
-cargo test --all-targets
-cargo run --release --example scroll_census
-cargo run --release --example folio_squares
-cargo run --release --example codex_growth
-cargo run --release --example hyper_growth
+```text
+  34   895
+6436    34
 ```
 
-The first command inspects a longest-halting pair: 23 ticks, 23 glyphs, 21 insertions. The remaining commands run the regression tests, the exhaustive census, the square-number experiment, the fixed-seed 3D cycle, and the volume construction in 2D–8D. None needs a catalog.
+The marker is read at tick 4 and inserts a column. At tick 5, the reader's flat address has increased, but its row has moved backwards; it meets a trigger that shifts the marker down. The same interaction recurs at the next square. The [construction](#ivb-square-number-sequence) derives the sequence rather than supplying it to the engine.
 
-With [Elan](https://github.com/leanprover/elan) installed, the [toolchain pin](lean-toolchain) selects Lean 4.37.1. All three proofs import only `Init`:
+This is a separation between the *read streams* of these models, not a proof of universal computation. A separate [3D seed](#ive-codex-and-higher-dimensional-embeddings) grows its logical volume cubically, attaining the optimal leading constant for its initial side-length sum. The [1D census](#iii-exhaustive-1d-census) classifies all **9,768,750** one- and two-glyph seeds, while the [Rust experiment](examples/folio_squares.rs) checks the square stream for **1,000,000 reads** in both 2D and 3D. The formal models, the engine and the sampled catalog are related, but they are not interchangeable evidence.
 
-```powershell
-lean .\proofs\Scroll.lean
-lean .\proofs\Folio.lean
-lean .\proofs\Codex.lean
-```
+## Contents
 
-The [Atlas](ATLAS.md), [Scroll alphabet](library/wing_1d_scroll/ALPHABET.md), [Folios](library/wing_2d_folio/TOP_FOLIOS.md), and [Codices](library/wing_3d_codex/TOP_CODICES.md) are available without a build. [Index construction](#vi-library-construction-and-indexing) is a separate, substantially larger workload.
+**The system.** Begin with the rule, then follow what a finite seed can do.
+
+- [**I. Transition model**](#i-transition-model): glyphs, gates, insertion and reversal
+- [**II. One-dimensional dynamics**](#ii-one-dimensional-dynamics): the finite frontier and the `120` orbit
+- [**III. Exhaustive 1D census**](#iii-exhaustive-1d-census): every one- and two-glyph seed
+- [**IV. Higher-dimensional dynamics**](#iv-higher-dimensional-dynamics): [the square stream](#ivb-square-number-sequence), [the 3D cycle](#ive-codex-and-higher-dimensional-embeddings), [growth bounds](#ivf-extremal-volume-growth) and [the row-only boundary](#ivh-row-only-runs-are-pushdown-runs)
+
+**The investigations.** What the catalog contains, what its measurements say, and where the model sits among related work.
+
+- [**V. Empirical evaluation**](#v-empirical-evaluation): sequence coverage, prediction controls and search
+- [**VI. Library construction and indexing**](#vi-library-construction-and-indexing): reproduction, CLI and catalog limits
+- [**VII. Independent derivation and related work**](#vii-independent-derivation-and-related-work)
+- [**Conclusion**](#conclusion) · [Acknowledgements](#acknowledgements)
 
 ---
 
@@ -118,7 +114,7 @@ $$L_t=N+m,\qquad U_t=N+m-t=N-\text{passes}_t.$$
 
 The reader needs only the last glyph of the processed prefix. The following information is sufficient to compute the next tick:
 
-$$F_t=(b_t,\;\text{last_pass}_t,\;\text{last_fail}_t,\;\text{unread suffix}_t).$$
+$$F_t=(b_t,\;\text{last\_pass}_t,\;\text{last\_fail}_t,\;\text{unread suffix}_t).$$
 
 The offset is relative to the reader and clamped to the remaining length. Nothing consults the absolute tick, the older prefix, the visit counters, or the log. Even offset zero works: the inserted glyph becomes the next $b_t$.
 
@@ -342,34 +338,41 @@ $$1+(5\cdot4^D-1)\cdot9\cdot5^D.$$
 
 ### IV.H. Row-only runs are pushdown runs
 
-Whether 2D Alexandria is universal is open. One half of the question is closed: **a Folio run that never inserts a column cannot be universal.**
+The square seed shows that a Folio can produce a stream no Scroll can sustain. It does not answer how much a Folio can compute. To locate the difficulty, first remove the very operation that made tick 5 possible: a column insertion.
 
-Until the first column insertion, the width is fixed. Every inserted row is uniform, since its birth tick beats every original column. It lands at $\min(r+o_0, H)$, at most four rows past the reader, and the reader never moves back. The run is therefore a pushdown machine:
+#### IV.H.1. Before the first column
+
+Until the first column insertion, the width stays fixed. Every inserted row is uniform, because it is newer than every original column. The reader moves forward through rows, and a new row lands at $\min(r+o_0,H)$, at most four rows past it. For a fixed finite seed, what remains relevant has the form of a pushdown machine:
 
 - **Finite control:** the row above, the current row, the column, `last_pass`, and `last_fail`.
-- **Stack:** the rows not yet reached. Each step changes only the top four entries.
+- **Stack:** the rows not yet reached. A step inspects and changes only the top four entries.
 
-[`RowOnlyFolio`](src/universal.rs) implements this machine. A test runs it beside `Book<2>` on 4,000 random seeds and requires the same glyph reads, the same halts and tick counts, and the same tick for the first column insertion. [`RowOnly.lean`](proofs/RowOnly.lean) proves `step_shallow`: one step rewrites at most the top four stack entries and pushes at most one. Pushdown reachability is decidable, so halting of row-only runs is decidable, and so is whether a run ever inserts a column.
+[`RowOnlyFolio`](src/universal.rs) implements this reduction and is tested beside `Book<2>` on 4,000 seeds, comparing reads, halts and the first column insertion. [`RowOnly.lean`](proofs/RowOnly.lean) proves the stack-window bound and constructs a finite table whose rules preserve halting and first-column reachability in the finite-seed Lean model.
 
-Three things are **not** formalized. The Lean model mirrors the Rust model; it is not linked to the engine. The finiteness of the control is argued, not proven. The decidability of pushdown reachability is cited, not proven.
+[`RowOnlyWindow.lean`](proofs/RowOnlyWindow.lean) connects that table to a four-symbol window machine; [`WindowPushdown.lean`](proofs/WindowPushdown.lean) compiles the latter to an ordinary pushdown machine. Finally, [`RowOnlyDecision.lean`](proofs/RowOnlyDecision.lean) connects the construction to the finite pushdown reachability procedure in [`Pushdown.lean`](proofs/Pushdown.lean). For a finite seed of positive width and height, it proves that the resulting Boolean decides whether the Lean model halts before any column insertion, and separately whether it reaches a first column insertion. The construction establishes decidability, not a practical search: its explicitly enumerated rule table is enormous.
 
-**Column insertions are where universality would have to live.** The reader's flat address equals the tick. A column inserted at $(r, c)$ adds one cell to every row above, so the reader falls back $r$ cells. [`Wrap.lean`](proofs/Wrap.lean) proves where it lands. In width $w+1$, it lands $q$ rows up, at column $c+1+q(w+1)-r$, for the unique $q$ that keeps that column in range. The two main cases behave very differently.
+The Lean model is not linked to the Rust engine. In particular, its natural-number synthesis differs from Rust's wrapping addition for sufficiently large raw glyph IDs. The decision theorem concerns this restricted mathematical model; it does not settle universality once columns are allowed.
 
-- **No wrap** ($c \ge r-1$, $r \ge 1$, insertion right of the cell). Suppose every splice since the reader entered row $r$ came from row $r$ and inserted no row at or above it. Then the reader re-reads cells that already passed with unchanged neighbors. The run never halts and never leaves columns $c+1-r..c$ of row $r$. A [test](src/universal.rs) checks this on 5,000 random seeds. It is not proven. Two weaker versions failed against the engine: one ignored vertical splices made earlier in the row, and the other ignored column insertions made from lower rows.
-- **Wrap** ($c < r-1$). This case is productive. The marker `6436` in the [square seed](#ivb-square-number-sequence) uses $o_1=2$ at $(n, 0)$ with $n \ge 2$. So restricting column insertions to $o_1=0$ would exclude the one mechanism proven to produce unbounded structure.
+#### IV.H.2. When the reader wraps
 
-**A one-row wrap compares the width to the row.** Suppose the reader lands one row up. It then reads the column it just inserted at $c+o_1$ again exactly when $w+2 \le r+o_1$ (`rereads_new_column`). The new column is the newest slice, so outside the seed cells it shows its fill in every row. So whether the fill is read again depends only on $w-r$. That difference rises by one with every column insertion and falls by one with every row inserted above the marker. It behaves like a counter with a threshold test. The square seed reads its marker at $w=r=n$ with $o_1=2$, exactly on the threshold, and keeps $w-r$ fixed; it never uses the difference as a counter.
+What does a column change? At row $r$, inserting one cell into every row moves the next flat address back by $r$ cells relative to the old grid. [`Wrap.lean`](proofs/Wrap.lean) proves the landing position: in width $w+1$, the reader lands $q$ rows up, at column $c+1+q(w+1)-r$, for the unique $q$ that puts the column in range.
 
-**The threshold test is real, but the square family only crosses it one way.** Widen the square seed to $h \times w$: `34` everywhere, `895` at $(0,1)$, `6436` at $(h-1, 0)$. The first splice inserts a row at tick 1. After that, the marker sits at row $r=h$, so $w-r$ starts at $d=w-h$. A [test](src/universal.rs) checks every $2 \le h \le 7$, $2 \le w \le 9$ with $d \ge -2$ for 3,000 reads, then reverses each run to its seed.
+When it remains on the same row, a right-side insertion can trap it in a re-read loop. A [test](src/universal.rs) checks this under the stronger condition that every splice since entering the row came from that row and inserted no row at or above it; the test covers 5,000 random seeds, not a proof of every such run. If it wraps into a previous row instead, the result can be productive: the square marker uses an offset of 2. Restricting column offsets to zero would exclude that construction.
+
+For a wrap landing one row up, [`rereads_new_column`](proofs/Wrap.lean) proves that the landing column is at or to the left of the *unclamped* position $c+o_1$ exactly when $w+2\le r+o_1$. If $c+o_1\le w$, that position is the inserted column; reaching it later still depends on what happens between the landing and that column. The comparison depends on the cross-axis difference $w-r$: a column insertion increases it, while a row inserted above a persistent marker decreases it. That suggests a threshold-tested counter, but a threshold alone does not provide a complete counter machine.
+
+The square family illustrates the difference. Widen the seed to $h\times w$: `34` everywhere, `895` at $(0,1)$, and `6436` at $(h-1,0)$. After the first row insertion the marker is at row $h$, so $d=w-h$. A [test](src/universal.rs) checks every $2\le h\le7$, $2\le w\le9$ with $d\ge-2$ for 3,000 reads, then reverses each run:
 
 - **$d \ge 1$:** every later splice is a column at index 2, fired from column 0. No row is ever inserted again. The loop is a pure pump.
 - **$-2 \le d \le 0$:** column and row splices alternate. Every column fires from column 0 with $w-r=d$ exactly, so the difference is held fixed, as in the square seed.
 
-So the family tests the threshold, but the $d \ge 1$ side is absorbing. Once across, it never comes back, so nothing here decrements a counter that has been incremented. Runs with $d \le -3$ wrap more than one row and depend on $w$ as well as $d$. They are not in the test.
+The tested family has a threshold, but the $d\ge1$ side is absorbing: it does not return to the alternating regime. Runs with $d\le-3$ can wrap more than one row and are outside this test.
 
-**A second counter cannot live on one axis.** An insertion at index $k$ sends every seed-cell coordinate $x \ge k$ to $x+1$ and grows the axis by one. The engine clamps $k$ to the axis length. [`Universal.lean`](proofs/Universal.lean) proves the consequence for any sequence of insertions on one axis: every distance between seed cells on that axis never shrinks (`shifts_gap`). The distance from a seed cell to the far boundary never shrinks either (`below_grows`). So $h-r$, the rows below a marker, and the row spacing between two markers can only count up. A counter that can fall must compare quantities on different axes, as $w-r$ does. Two markers $X$ and $Y$ do give a second such difference. But each marker's landing test reads $w - r + c$, so $Y$'s test equals $X$'s plus (column gap − row gap). The second quantity is only ever tested added to the first, and both gaps can only grow. This is argued from the landing law, not proven.
+#### IV.H.3. What remains open
 
-This is one counter, not a machine. Any simulation would also have to keep the finite control intact across every wrap.
+There is a separate limitation on counters built from *persistent seed markers*. [`Universal.lean`](proofs/Universal.lean) proves that insertion never decreases the distance between two seed cells along an axis, nor the distance from a seed cell to that axis's far boundary. Thus the rows below one such marker, or the spacing between two of them, cannot be incremented and decremented as ordinary counters. This does not rule out encodings using newly inserted cells, other geometric relationships, or a different simulation altogether.
+
+**A proposed two-generation synthesis cycle cannot work.** In 2D, when the current ID is below 78,125, synthesis adds between 1 and 3,125 modulo 78,125, regardless of the back neighbor. [`Generational.lean`](proofs/Generational.lean) proves in a natural-number model that one to 24 consecutive synthesis operations cannot return to the starting glyph, even with different neighbors. This rules out the proposed alternating pair of synthesized lineage symbols; it does not rule out longer cycles, copied glyphs, or generational computation in general. A [Rust regression](src/universal.rs) checks the arithmetic on examples and reverses a two-splice engine run. The Lean model is not formally linked to Rust; larger raw IDs can cause Rust's addition to wrap.
 
 No construction of a counter machine, tag system, or two-stack machine exists here. Sweeping small seeds cannot settle the question. A $2\times2$ Folio restricted to $o_1=0$ already has about $6\times10^{16}$ seeds, and no finite run shows either universality or its absence.
 
@@ -416,7 +419,9 @@ At 16 bits the index answers 25 of 35 cases and gets 24 right. Repetition gets 2
 
 - **Composition.** `compose_pipeline` concatenates 1D seeds and runs one reader across the seams. The registers persist. A run may also get stuck before a seam, as the `120` family demonstrates.
 - **Self-query.** `native_self_query` prepends `[0]` to the stored seed prefix of each halted 1D entry. Of 5,413,966 entries, 487,244 passed without insertion and 4,926,722 spliced. The index stores at most four seed glyphs.
-- **Generator lookup.** `find_compressed_generator` first looks for a window in the index. The packed matcher compares at most 64 bits. A direct hit returns a seed prefix, not necessarily a replayable seed. The fallback runs two-glyph prefixes followed by two local representatives for up to 160 ticks.
+- **Exact lookup.** [`bit_matches`](src/query.rs) checks every requested bit, including windows spanning several packed words. Each hit identifies the first zero-based offset in that record and the observation: terminal glyph parity in 1D, axis-span fill parity in 2D/3D. Neither is a reader trace.
+- **Replay.** `hit.replay(None)` checks an inline seed against the recorded tick count, halt status, cell count and entire stored bit string. For longer 2D/3D seeds load `WingSeeds` once from the same build's `results/hyper_wings.json` and call `hit.replay(Some(&wings))`. The link is the record's ordinal within its dimension; preserve the original index order. A longer 1D prefix alone is not a generator.
+- **Generator lookup.** `find_compressed_generator` skips incomplete and non-reproducing inline candidates. Its fallback runs two-glyph prefixes followed by two local representatives for up to 160 ticks.
 - **Inverse search.** [The 1D solver](src/inverse.rs) searches for a prefix program fitting the requested output slice. Five constant-output tasks each fit both training pairs, and all ten runs rewound exactly. This is training fit, not held-out accuracy or a requirement that the program halt.
 
 ### V.D. Structure and expansion
@@ -433,7 +438,51 @@ The snapshot's largest halted expansion ratios were **11.50×** in 1D (2 glyphs 
 
 ## VI. Library construction and indexing
 
-**`build` replaces the generated `library/` tree, the Atlas, and result files.** Run it in a clean checkout if you want to retain the snapshot. The binary index is not tracked.
+### VI.A. Reproducing the results
+
+The proofs and the runs can be checked without building the catalog. From the repository root, with Rust and Cargo:
+
+```powershell
+cargo run --release -- inspect 270 1249 --ticks 23
+cargo test --all-targets
+cargo run --release --example scroll_census
+cargo run --release --example folio_squares
+cargo run --release --example codex_growth
+cargo run --release --example hyper_growth
+```
+
+The first command inspects a longest-halting pair: 23 ticks, 23 glyphs, 21 insertions. The remaining commands run the regression tests, the exhaustive 1D census, the square-stream experiment, the fixed-seed 3D cycle, and the volume construction in 2D–8D. The census and million-read experiments are larger runs; a test suite is not a substitute for them.
+
+With [Elan](https://github.com/leanprover/elan) installed, the [toolchain pin](lean-toolchain) selects Lean 4.37.1. These proofs import only `Init`:
+
+```powershell
+lean .\proofs\Scroll.lean
+lean .\proofs\Folio.lean
+lean .\proofs\Codex.lean
+lean .\proofs\RowOnly.lean
+lean .\proofs\Wrap.lean
+lean .\proofs\Universal.lean
+lean .\proofs\Generational.lean
+```
+
+The row-only decision proof imports local modules. To check it without placing generated files beside the sources:
+
+```powershell
+New-Item -ItemType Directory -Force .\target\lean | Out-Null
+lean -R proofs -o .\target\lean\Pushdown.olean .\proofs\Pushdown.lean
+lean -R proofs -o .\target\lean\WindowPushdown.olean .\proofs\WindowPushdown.lean
+lean -R proofs -o .\target\lean\RowOnly.olean .\proofs\RowOnly.lean
+$env:LEAN_PATH = "$PWD\target\lean"
+lean -R proofs -o .\target\lean\WindowDecision.olean .\proofs\WindowDecision.lean
+lean -R proofs -o .\target\lean\RowOnlyWindow.olean .\proofs\RowOnlyWindow.lean
+lean -R proofs .\proofs\RowOnlyDecision.lean
+```
+
+The [Atlas](ATLAS.md), [Scroll alphabet](library/wing_1d_scroll/ALPHABET.md), [Folios](library/wing_2d_folio/TOP_FOLIOS.md), and [Codices](library/wing_3d_codex/TOP_CODICES.md) are available without a build. The index used by the catalog queries below is a separate, substantially larger workload.
+
+### VI.B. Building the index
+
+**`build` replaces the generated `library/` tree, the Atlas, and result files.** Run it in a clean checkout if you want to retain the snapshot. The [1D sample](results/library.json) is tracked; the binary index and full wing export are generated locally.
 
 ```powershell
 cargo run --release -- build
@@ -474,4 +523,4 @@ These results establish stream and volume-growth behavior under a specified scan
 
 ## Acknowledgements
 
-The proofs use Lean's core list and arithmetic libraries. The simulation uses the Rust standard library; the catalog exporter uses `serde_json`.
+The proofs use Lean's core list and arithmetic libraries. The simulation uses the Rust standard library; the catalog export and replay tools use `serde` and `serde_json`.

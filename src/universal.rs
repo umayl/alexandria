@@ -125,6 +125,35 @@ mod tests {
     use super::*;
     use crate::hyper::Folio;
 
+    #[test]
+    fn synthesis_arithmetic_and_two_axis_rewind() {
+        let alphabet = HyperGlyph::<2>::alphabet_size();
+        for start in [0, 560, 78_000, alphabet - 1] {
+            let mut glyph = start;
+            for step in 0..24 {
+                let back = [0, 1, 3124, 78_124][step % 4];
+                let mut decoded = HyperGlyph::<2>::decode(glyph);
+                // Probe synthesis as an operator, not necessarily a runnable lineage.
+                decoded.a = 4;
+                let next = splice_fill(&decoded, back, 0, 0);
+                let delta = (next + alphabet - glyph) % alphabet;
+                assert!((1..=3125).contains(&delta));
+                assert_ne!(next, start);
+                glyph = next;
+            }
+        }
+
+        // The first two failures exercise synthesis on different axes.
+        let mut book = Folio::new([1, 1], vec![560]);
+        assert_eq!(book.run(2), (2, false));
+        assert_eq!(book.deltas.iter().map(|d| d.axis).collect::<Vec<_>>(), [0, 1]);
+        assert_eq!(book.get(&[1, 0]), 1682);
+        assert_eq!(book.get(&[1, 1]), 560);
+        book.reverse_all();
+        assert_eq!(book.shape, [1, 1]);
+        assert_eq!(book.get(&[0, 0]), 560);
+    }
+
     struct XorShift(u64);
 
     impl XorShift {

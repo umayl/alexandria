@@ -65,21 +65,6 @@ fn has_active_transition<const D: usize>(n: usize, cells: &[u64]) -> bool {
     false
 }
 
-#[inline]
-fn extract_behavior_var<const D: usize>(book: &Book<D>, max_bits: usize) -> (u16, Vec<u64>) {
-    let total_spans: usize = book.axis_spans.iter().map(|s| s.len()).sum();
-    let cap = max_bits.min(total_spans);
-    let mut bits = Vec::with_capacity(cap);
-    for d in 0..D {
-        for span in &book.axis_spans[d] {
-            bits.push((span.fill_id % 5) as u8 & 1);
-            if bits.len() >= cap {
-                return FlatBookEntry::pack_bits_var(&bits);
-            }
-        }
-    }
-    FlatBookEntry::pack_bits_var(&bits)
-}
 pub fn sweep_wing<const D: usize>(max_n_cap: usize, rollout_ticks: usize, horizon_bits: usize) -> (usize, Vec<HyperBookRecord>) {
     let alpha = HyperGlyph::<D>::alphabet_size();
     let num_threads = thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
@@ -113,7 +98,7 @@ pub fn sweep_wing<const D: usize>(max_n_cap: usize, rollout_ticks: usize, horizo
                     let mut book = Book::<D>::from_nd_cube(1, vec![gid]);
                     let (ticks, halted) = book.run(rollout_ticks);
                     let m = book.evaluate_metrics();
-                    let (bit_len, behavior_words) = extract_behavior_var(&book, if halted { usize::MAX } else { horizon_bits });
+                    let (bit_len, behavior_words) = FlatBookEntry::span_bits(&book, if halted { usize::MAX } else { horizon_bits });
                     local.push(HyperBookRecord {
                         dimension: D,
                         seed_n: 1,
@@ -226,7 +211,7 @@ pub fn sweep_wing<const D: usize>(max_n_cap: usize, rollout_ticks: usize, horizo
                         let (ticks, halted) = book.run(rollout_ticks);
                         if book.total_cells() > cube_cells {
                             let m = book.evaluate_metrics();
-                            let (bit_len, behavior_words) = extract_behavior_var(&book, if halted { usize::MAX } else { horizon_bits });
+                            let (bit_len, behavior_words) = FlatBookEntry::span_bits(&book, if halted { usize::MAX } else { horizon_bits });
                             local.push(HyperBookRecord {
                                 dimension: D,
                                 seed_n: n_side,
