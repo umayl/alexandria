@@ -2,6 +2,17 @@ use crate::BookRecord;
 use alexandria::Glyph1D;
 use std::fs;
 
+pub(crate) const SHELVES: [(&str, &str); 8] = [
+    ("shelf_1_3d_volumes", "Shelf I: 3D Graph Volumes (D >= 2.2)"),
+    ("shelf_2_nested_hierarchies", "Shelf II: Nested Directory Hierarchies"),
+    ("shelf_3_reader_hotspots", "Shelf III: Reader Time-Dilation Cores"),
+    ("shelf_4_hyperbolic_meshes", "Shelf IV: Hyperbolic Negative-Curvature Meshes"),
+    ("shelf_5_polyhedral_crystals", "Shelf V: High-Dimension Finite Crystals"),
+    ("shelf_6_recursive_grammars", "Shelf VI: Deep Recursive Grammars"),
+    ("shelf_7_synthesis_crystals", "Shelf VII: Synthesis & Quenched Crystals"),
+    ("shelf_8_quines_and_expanders", "Shelf VIII: Quines & Lattice Expanders"),
+];
+
 fn seed_slug(seed: &[u16]) -> String {
     if seed.len() <= 6 {
         seed.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("_")
@@ -66,16 +77,7 @@ pub fn generate_full_markdown_library(
 ) {
     // Cleanly organize into Wing I (1D Scroll), Wing II (2D Folio), and Wing III (3D Codex)
     let _ = fs::remove_dir_all("library");
-    let shelves = [
-        ("shelf_1_3d_volumes", "Shelf I: 3D Graph Volumes (D >= 2.2)"),
-        ("shelf_2_nested_hierarchies", "Shelf II: Nested Directory Hierarchies"),
-        ("shelf_3_reader_hotspots", "Shelf III: Reader Time-Dilation Cores"),
-        ("shelf_4_hyperbolic_meshes", "Shelf IV: Hyperbolic Negative-Curvature Meshes"),
-        ("shelf_5_polyhedral_crystals", "Shelf V: High-Dimension Finite Crystals"),
-        ("shelf_6_recursive_grammars", "Shelf VI: Deep Recursive Grammars"),
-        ("shelf_7_synthesis_crystals", "Shelf VII: Synthesis & Quenched Crystals"),
-        ("shelf_8_quines_and_expanders", "Shelf VIII: Quines & Lattice Expanders"),
-    ];
+    let shelves = SHELVES;
 
     for (dir, _) in shelves {
         fs::create_dir_all(format!("library/wing_1d_scroll/{}", dir)).expect("Failed to create 1D shelf dir");

@@ -1,4 +1,5 @@
 mod library_gen;
+mod library_readme;
 mod wing_sweep;
 
 use alexandria::query::{BookQuery, FlatBookEntry, LibraryIndex};
@@ -490,6 +491,7 @@ fn cmd_build(max_len_cap: usize, horizon_bits: usize) {
         sat_3d,
         &distinct_3d,
     );
+    library_readme::update(false).expect("Failed to update the README library index");
 
     let export_hyper = |recs: &[wing_sweep::HyperBookRecord]| -> Vec<serde_json::Value> {
         recs.iter().map(|r| serde_json::json!({
@@ -572,7 +574,7 @@ fn cmd_inspect(args: &[String]) {
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        println!("Alexandria CLI: build [--max-len 24] [--horizon 256] [--dim 2..8] | query [...] | inspect <glyphs...>");
+        println!("Alexandria CLI: build [--max-len 24] [--horizon 256] [--dim 2..8] | readme-index [--check] | query [...] | inspect <glyphs...>");
         return;
     }
     match args[1].as_str() {
@@ -604,8 +606,18 @@ fn main() {
                 cmd_build(max_len, horizon);
             }
         }
+        "readme-index" => {
+            if args.len() > 3 || (args.len() == 3 && args[2] != "--check") {
+                eprintln!("Usage: readme-index [--check]");
+                std::process::exit(1);
+            }
+            if let Err(error) = library_readme::update(args.len() == 3) {
+                eprintln!("README library index: {error}");
+                std::process::exit(1);
+            }
+        }
         "query" => cmd_query(&args[2..]),
         "inspect" => cmd_inspect(&args[2..]),
-        other => eprintln!("Unknown command '{}'. Use: build | query | inspect", other),
+        other => eprintln!("Unknown command '{}'. Use: build | readme-index | query | inspect", other),
     }
 }

@@ -1,5 +1,7 @@
 # Wing II: 2D `Folio` Catalog (Top 250 of 118795 Books up to $N^* = 16$)
 
+> **Snapshot limitation:** This sample predates the correction to always-passing representatives. Rebuilding can change its contents; see [the README](../../README.md#v-empirical-evaluation).
+
 [← Back to Master Catalog](../../ATLAS.md)
 
 | Seed Cube | Seed Preview | Final Shape | Compression | Halted | k* | Dim D | kappa_F | Nested |

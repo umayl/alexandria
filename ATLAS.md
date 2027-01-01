@@ -1,5 +1,7 @@
 # The Library of Alexandria — Master Catalog
 
+> **Snapshot limitation:** This catalog predates the correction to always-passing representatives. Rebuilding can change the sampled wings and their results; see [the README](README.md#v-empirical-evaluation).
+
 ## Multi-Dimensional Wing Summary
 
 | Wing & Dimension | Alphabet ($5^{2D+3}$) | Saturation $N^*(D)$ | Discovered Books | Wing Catalog |
