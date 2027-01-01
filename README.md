@@ -3,7 +3,7 @@
 
 # Alexandria
 
-*God does not play dice with the universe.* — After [Albert Einstein, letter to Max Born, 4 December 1926](https://physicstoday.aip.org/letters/albert-einstein-to-max-born-1)
+> *"God does not play dice with the universe."* — After Albert Einstein, [letter to Max Born](https://physicstoday.aip.org/letters/albert-einstein-to-max-born-1) (4 December 1926)
 
 Determinism fixes what follows from an initial state. It does not tell us how much of the past remains available to shape what follows, or whether the resulting behavior must repeat.
 
@@ -23,6 +23,23 @@ The distinction appears in a single bit: the parity of the glyph read before its
 The marker is read at tick 4 and inserts a column. At tick 5, the reader's flat address has increased, but its row has moved backwards; it meets a trigger that shifts the marker down. The same interaction recurs at the next square. The [construction](#ivb-square-number-sequence) derives the sequence rather than supplying it to the engine.
 
 This is a separation between the *read streams* of these models, not a proof of universal computation. A separate [3D seed](#ive-codex-and-higher-dimensional-embeddings) grows its logical volume cubically, attaining the optimal leading constant for its initial side-length sum. The [1D census](#iii-exhaustive-1d-census) classifies all **9,768,750** one- and two-glyph seeds, while the [Rust experiment](examples/folio_squares.rs) checks the square stream for **1,000,000 reads** in both 2D and 3D. The formal models, the engine and the sampled catalog are related, but they are not interchangeable evidence.
+
+<details>
+<summary><strong>Browse the library</strong> · Scrolls, Folios and Codices</summary>
+
+[Master catalog](ATLAS.md) · [1D alphabet](library/wing_1d_scroll/ALPHABET.md) · [2D Folios](library/wing_2d_folio/TOP_FOLIOS.md) · [3D Codices](library/wing_3d_codex/TOP_CODICES.md)
+
+**Three Scrolls, three outcomes.** Open a seed for its decoded instructions, tape preview and neighboring Books.
+
+| Seed | First glyphs on the resulting tape | Shelf |
+|---|---|---|
+| [`110`](library/wing_1d_scroll/shelf_7_synthesis_crystals/book_110.md) | `221, 110` · halts | [Synthesis crystals](library/wing_1d_scroll/shelf_7_synthesis_crystals/) |
+| [`114`](library/wing_1d_scroll/shelf_1_3d_volumes/book_114.md) | `229, 344, 459, …` · repeats pairs | [Graph volumes](library/wing_1d_scroll/shelf_1_3d_volumes/) |
+| [`120`](library/wing_1d_scroll/shelf_3_reader_hotspots/book_120.md) | `241, 362, 483, …` · visits all 3,125 glyphs | [Reader hotspots](library/wing_1d_scroll/shelf_3_reader_hotspots/) |
+
+Start at [`114`](library/wing_1d_scroll/shelf_1_3d_volumes/book_114.md) and follow **Next** through all 1,255 Scrolls. The Atlas samples each shelf. The Folio and Codex catalogs each show 250 runs, with seed previews and final shapes.
+
+</details>
 
 ## Contents
 
@@ -110,11 +127,11 @@ Let $U_t=L_t-r_t$ be the number of unread glyphs, including the current one. A p
 
 $$L_t=N+m,\qquad U_t=N+m-t=N-\text{passes}_t.$$
 
-**A nonempty Scroll halts on its $N$th pass.** A run that exhausts a chosen tick budget might be one pass away from halting, or it might never pass again.
+**A Scroll seeded with $N$ glyphs halts if and only if it completes $N$ passes.** A run that exhausts a chosen tick budget might be one pass away from halting, or it might never pass again.
 
-The reader needs only the last glyph of the processed prefix. The following information is sufficient to compute the next tick:
+From the processed prefix the reader needs only the preceding glyph $b_t$. Together with the last passing and failing glyphs $p_t$ and $f_t$, and the unread suffix $S_t$, this determines the next tick:
 
-$$F_t=(b_t,\;\text{last\_pass}_t,\;\text{last\_fail}_t,\;\text{unread suffix}_t).$$
+$$F_t=(b_t, p_t, f_t, S_t).$$
 
 The offset is relative to the reader and clamped to the remaining length. Nothing consults the absolute tick, the older prefix, the visit counters, or the log. Even offset zero works: the inserted glyph becomes the next $b_t$.
 
@@ -368,7 +385,22 @@ The square family illustrates the difference. Widen the seed to $h\times w$: `34
 
 The tested family has a threshold, but the $d\ge1$ side is absorbing: it does not return to the alternating regime. Runs with $d\le-3$ can wrap more than one row and are outside this test.
 
-#### IV.H.3. What remains open
+#### IV.H.3. Writing a Boolean circuit into a Folio
+
+The key to a writable bit is to keep the *address* fixed relative to an instruction, not to a column number. Put the current value immediately to the left of the instruction. Insert a new column between them and the old value survives, but the next instruction in that same seed column sees the replacement.
+
+The [circuit example](examples/folio_circuit.rs) uses three glyphs: `190`, `192` and `194`. Their valences are 0, 2 and 4, representing false, true and an empty slot. All three pass vertical parity on this even-valued grid. Horizontal contrast gives the instruction its two cases:
+
+- **Different value:** pass. Neither the slot nor `last_fail` changes.
+- **Same value:** insert `last_fail` immediately before the instruction and put the instruction itself into `last_fail`. This exchanges the logical slot and the register. The incoming value must differ from the outgoing one, or the test would fire again.
+
+The reader backs up after a column insertion. Left padding keeps it on the same row; the intervening cells pass again, the new value passes against the old one, and the instruction now passes against the replacement. No host code chooses the next write.
+
+Six tests copy a bit onto two wires. Eight implement NAND. Both use fresh false and true slots and restore the empty register. [`Exchange.lean`](proofs/Exchange.lean) checks those two programs on every Boolean input **in the abstract exchange model**. The Rust tests separately run NAND and a circuit of three copies and four NANDs computing XOR on all four input pairs. A true output passes and halts; a false output inserts to its right, returning the reader to the same test. The tests check repeated visits and reverse each finite run.
+
+**The circuit is finite.** Each test occupies a seed row. This gives a way to compose gates, not a way to manufacture and reuse an unbounded instruction stream.
+
+#### IV.H.4. What remains open
 
 There is a separate limitation on counters built from *persistent seed markers*. [`Universal.lean`](proofs/Universal.lean) proves that insertion never decreases the distance between two seed cells along an axis, nor the distance from a seed cell to that axis's far boundary. Thus the rows below one such marker, or the spacing between two of them, cannot be incremented and decremented as ordinary counters. This does not rule out encodings using newly inserted cells, other geometric relationships, or a different simulation altogether.
 
@@ -422,6 +454,18 @@ At 16 bits the index answers 25 of 35 cases and gets 24 right. Repetition gets 2
 - **Exact lookup.** [`bit_matches`](src/query.rs) checks every requested bit, including windows spanning several packed words. Each hit identifies the first zero-based offset in that record and the observation: terminal glyph parity in 1D, axis-span fill parity in 2D/3D. Neither is a reader trace.
 - **Replay.** `hit.replay(None)` checks an inline seed against the recorded tick count, halt status, cell count and entire stored bit string. For longer 2D/3D seeds load `WingSeeds` once from the same build's `results/hyper_wings.json` and call `hit.replay(Some(&wings))`. The link is the record's ordinal within its dimension; preserve the original index order. A longer 1D prefix alone is not a generator.
 - **Generator lookup.** `find_compressed_generator` skips incomplete and non-reproducing inline candidates. Its fallback runs two-glyph prefixes followed by two local representatives for up to 160 ticks.
+- **Reader search.** [`search_traces`](src/query.rs) runs complete seeds and returns the first matching event window per seed. For example, this finds an insertion whose new glyph differs from the writer and is read from the inserted plane on the next tick:
+
+  ```rust
+  let hits = search_traces([2, 2], wings.cubes::<2>(2), 4, 2, |w| {
+      w[0].splice.is_some_and(|s| {
+          s.fill_id != w[0].glyph && w[1].glyph == s.fill_id
+              && w[1].coords[s.axis] == s.insert_idx
+      })
+  });
+  ```
+
+  Here `4` is the read horizon and `2` is the window length. On the local snapshot, `[9960, 49256, 58067, 56164]` writes `11132` into row zero at tick 0 and reads it at tick 1. A match witnesses that window, not a permanent property of the run.
 - **Inverse search.** [The 1D solver](src/inverse.rs) searches for a prefix program fitting the requested output slice. Five constant-output tasks each fit both training pairs, and all ten runs rewound exactly. This is training fit, not held-out accuracy or a requirement that the program halt.
 
 ### V.D. Structure and expansion
@@ -447,11 +491,12 @@ cargo run --release -- inspect 270 1249 --ticks 23
 cargo test --all-targets
 cargo run --release --example scroll_census
 cargo run --release --example folio_squares
+cargo run --release --example folio_circuit
 cargo run --release --example codex_growth
 cargo run --release --example hyper_growth
 ```
 
-The first command inspects a longest-halting pair: 23 ticks, 23 glyphs, 21 insertions. The remaining commands run the regression tests, the exhaustive 1D census, the square-stream experiment, the fixed-seed 3D cycle, and the volume construction in 2D–8D. The census and million-read experiments are larger runs; a test suite is not a substitute for them.
+The first command inspects a longest-halting pair: 23 ticks, 23 glyphs, 21 insertions. The remaining commands run the regression tests, the exhaustive 1D census, the square-stream experiment, the XOR circuit, the fixed-seed 3D cycle, and the volume construction in 2D–8D. The census and million-read experiments are larger runs; a test suite is not a substitute for them.
 
 With [Elan](https://github.com/leanprover/elan) installed, the [toolchain pin](lean-toolchain) selects Lean 4.37.1. These proofs import only `Init`:
 
@@ -463,6 +508,7 @@ lean .\proofs\RowOnly.lean
 lean .\proofs\Wrap.lean
 lean .\proofs\Universal.lean
 lean .\proofs\Generational.lean
+lean .\proofs\Exchange.lean
 ```
 
 The row-only decision proof imports local modules. To check it without placing generated files beside the sources:
@@ -489,6 +535,7 @@ cargo run --release -- build
 cargo run --release -- query --dim 2 --min-nested 100 --max-kappa -5.0 --limit 10
 cargo run --release -- query --dim 3 --limit 3
 cargo run --release --example benchmarks
+cargo test --release --lib query::tests::replay_local_catalog -- --ignored --nocapture
 ```
 
 The [builder](src/main.rs) enumerates raw singletons and ordered pairs in 1D, then samples longer seeds. In 2D and 3D it starts from active one-cell representatives and samples larger cubes. The beam holds up to 256 candidates. Search can stop after three sizes without improvement or at a size cap. The seed execution is deterministic; the search uses seeded proposals and depends on thread count.

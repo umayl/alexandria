@@ -125,6 +125,26 @@ pub struct SpliceDelta {
     pub insert_idx: usize,
 }
 
+/// One reader decision, with coordinates and registers from before the step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadEvent<const D: usize> {
+    pub tick: usize,
+    pub shape: [usize; D],
+    pub coords: [usize; D],
+    pub glyph: u64,
+    pub last_pass: u64,
+    pub last_fail: u64,
+    pub splice: Option<Write>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Write {
+    pub axis: usize,
+    pub insert_idx: usize,
+    pub back_id: u64,
+    pub fill_id: u64,
+}
+
 /// Sparse, Cache-Optimized d-Dimensional Book (`Scroll`, `Folio`, `Codex`, `Archive<D>`).
 #[derive(Debug, Clone)]
 pub struct Book<const D: usize> {
@@ -288,7 +308,25 @@ impl<const D: usize> Book<D> {
     pub fn run_observed(
         &mut self,
         max_ticks: usize,
+        observe: impl FnMut(usize, u64),
+    ) -> (usize, bool) {
+        self.run_with(max_ticks, observe, |_| {})
+    }
+
+    /// Observe both passes and writes without changing how the reader advances.
+    pub fn run_traced(
+        &mut self,
+        max_ticks: usize,
+        trace: impl FnMut(ReadEvent<D>),
+    ) -> (usize, bool) {
+        self.run_with(max_ticks, |_, _| {}, trace)
+    }
+
+    fn run_with(
+        &mut self,
+        max_ticks: usize,
         mut observe: impl FnMut(usize, u64),
+        mut trace: impl FnMut(ReadEvent<D>),
     ) -> (usize, bool) {
         let total_init = self.total_cells();
         if total_init == 0 {
@@ -317,11 +355,17 @@ impl<const D: usize> Book<D> {
                 }
             }
 
-            if let Some((axis, back_id)) = failed_axis {
-                let synth_id = splice_fill(&hg, back_id, last_pass, last_fail);
-                last_fail = curr_id;
+            let splice = failed_axis.map(|(axis, back_id)| {
+                let fill_id = splice_fill(&hg, back_id, last_pass, last_fail);
                 let insert_idx = (coords[axis] + hg.offsets[axis] as usize).min(self.shape[axis]);
-                self.insert_hyperplane(axis, insert_idx, synth_id, ticks + 1);
+                Write { axis, insert_idx, back_id, fill_id }
+            });
+            trace(ReadEvent {
+                tick: ticks, shape: self.shape, coords, glyph: curr_id, last_pass, last_fail, splice,
+            });
+            if let Some(Write { axis, insert_idx, fill_id, .. }) = splice {
+                last_fail = curr_id;
+                self.insert_hyperplane(axis, insert_idx, fill_id, ticks + 1);
                 self.deltas.push(SpliceDelta { tick: ticks, axis, insert_idx });
             } else {
                 last_pass = curr_id;

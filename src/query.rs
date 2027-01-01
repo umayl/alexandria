@@ -1,4 +1,4 @@
-use crate::hyper::Book;
+use crate::hyper::{Book, ReadEvent};
 use serde::Deserialize;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
@@ -236,6 +236,38 @@ impl WingSeeds {
     pub fn load(path: impl AsRef<Path>) -> std::io::Result<Self> {
         Ok(serde_json::from_reader(BufReader::new(File::open(path)?))?)
     }
+
+    /// Full cube seeds in export order. The binary index alone only has prefixes.
+    pub fn cubes<const D: usize>(&self, side: usize) -> impl Iterator<Item = &[u64]> {
+        let wing = match D {
+            2 => &self.wing_2d,
+            3 => &self.wing_3d,
+            _ => panic!("hyper_wings.json contains only 2D and 3D seeds"),
+        };
+        let cells = side.checked_pow(D as u32).expect("cube size overflow");
+        wing.top_books.iter().map(|book| book.seed_cells.as_slice())
+            .filter(move |seed| seed.len() == cells)
+    }
+}
+
+/// Run each seed independently and return its first matching contiguous reader window.
+/// The predicate sees actual events, not parity bits, and cannot steer the reader.
+pub fn search_traces<const D: usize, S: AsRef<[u64]>>(
+    shape: [usize; D],
+    seeds: impl IntoIterator<Item = S>,
+    max_ticks: usize,
+    window: usize,
+    mut accepts: impl FnMut(&[ReadEvent<D>]) -> bool,
+) -> impl Iterator<Item = (S, Vec<ReadEvent<D>>)> {
+    assert!(window > 0, "a trace window must contain at least one read");
+    let mut events = Vec::new();
+    seeds.into_iter().filter_map(move |seed| {
+        events.clear();
+        let mut book = Book::new(shape, seed.as_ref().to_vec());
+        book.run_traced(max_ticks, |event| events.push(event));
+        let witness = events.windows(window).find(|slice| accepts(slice))?;
+        Some((seed, witness.to_vec()))
+    })
 }
 
 impl CatalogMatch<'_> {
@@ -627,10 +659,35 @@ mod tests {
     }
 
     #[test]
+    fn search_follows_a_copy_across_a_wrap() {
+        let seeds = [1090, 1085].map(|glyph| {
+            let mut seed = [34; 16];
+            seed[11] = glyph;
+            seed[12] = 9686;
+            seed
+        });
+        let hits: Vec<_> = search_traces([4, 4], seeds, 14, 3, |w| {
+            let Some(write) = w[1].splice else { return false };
+            w[0].splice.is_none() && w[0].glyph == w[1].last_pass
+                && write.axis == 1 && write.fill_id == w[0].glyph
+                && w[2].coords[1] == write.insert_idx && w[2].glyph == write.fill_id
+                && w[2].splice.is_some_and(|s| s.axis == 0)
+        }).collect();
+        assert_eq!(hits.len(), 1);
+        let (seed, witness) = &hits[0];
+        assert_eq!(seed[11], 1085);
+        assert_eq!(witness[0].tick, 11);
+        assert_eq!(witness[1].shape, [4, 4]);
+        assert_eq!(witness[2].shape, [4, 5]);
+        assert_eq!(witness[2].coords, [2, 3]);
+        assert_eq!(witness[2].last_fail, 9686);
+    }
+
+    #[test]
     #[ignore = "requires the generated index and matching wing export"]
     fn replay_local_catalog() {
-        let index = LibraryIndex::load(r"results/alexandria.idx").unwrap();
-        let wings = WingSeeds::load(r"results/hyper_wings.json").unwrap();
+        let index = LibraryIndex::load(Path::new("results").join("alexandria.idx")).unwrap();
+        let wings = WingSeeds::load(Path::new("results").join("hyper_wings.json")).unwrap();
         for dimension in 1..=3 {
             let hit = index.bit_matches(&[0, 1]).find(|hit| {
                 hit.entry.dimension == dimension
@@ -639,5 +696,12 @@ mod tests {
             let seed = hit.replay(Some(&wings)).unwrap();
             println!("{dimension}D: {} glyphs, {:?} offset {}", seed.len(), hit.observation, hit.bit_offset);
         }
+        let (seed, events) = search_traces([2, 2], wings.cubes::<2>(2), 4, 2, |w| {
+            w[0].splice.is_some_and(|s| {
+                s.fill_id != w[0].glyph && w[1].glyph == s.fill_id
+                    && w[1].coords[s.axis] == s.insert_idx
+            })
+        }).next().expect("a deposited glyph read on the next tick");
+        println!("Folio {seed:?}: {events:?}");
     }
 }
