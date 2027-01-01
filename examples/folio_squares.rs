@@ -581,6 +581,70 @@ fn synthesis_updates_the_same_right_edge_slot() {
 }
 
 #[test]
+fn right_edge_loop_exits_and_a_later_row_reads_its_writes() {
+    let writer = 63000;
+    for (input, output) in [
+        (41, &[63547, 64553, 65559, 63440][..]),
+        (43, &[63549, 64555][..]),
+    ] {
+        for left in [10, 33] {
+            let seed = vec![1, 50, input, writer, left, 34];
+            let mut book = Book::new([3, 2], seed.clone());
+            let width = 2 + output.len();
+            let mut events = Vec::new();
+            let result = book.run_traced(3 * width, |e| events.push(e));
+
+            for (i, &glyph) in output.iter().enumerate() {
+                let tick = 3 + 2 * i;
+                let e = events[tick];
+                assert_eq!((e.coords, e.glyph), ([1, i + 1], writer));
+                let write = e.splice.unwrap();
+                assert_eq!(
+                    (write.axis, write.insert_idx, write.fill_id),
+                    (1, i + 1, glyph)
+                );
+                assert_eq!(write.back_id, events[tick - 1].glyph);
+                assert_eq!(events[tick + 1].coords, e.coords);
+                assert_eq!(events[tick + 1].glyph, glyph);
+                assert!(events[tick + 1].splice.is_none());
+            }
+            let exit = events[2 * width - 1];
+            assert_eq!(
+                (exit.glyph, exit.last_pass, exit.splice),
+                (writer, *output.last().unwrap(), None)
+            );
+
+            let downstream = &events[2 * width..];
+            if input == 41 && left == 33 {
+                // The first output fails against 33, returning to the start of row two.
+                assert_eq!(result, (3 * width, false));
+                for pair in downstream.chunks_exact(2) {
+                    assert_eq!((pair[0].coords, pair[0].glyph), ([2, 0], left));
+                    assert_eq!((pair[1].coords, pair[1].glyph), ([2, 1], output[0]));
+                    let write = pair[1].splice.unwrap();
+                    assert_eq!(
+                        (write.axis, write.insert_idx, write.fill_id),
+                        (1, 1, output[0])
+                    );
+                }
+            } else {
+                assert_eq!(result, (3 * width, true));
+                assert!(downstream.iter().all(|e| e.splice.is_none()));
+                assert!(downstream
+                    .iter()
+                    .map(|e| e.glyph)
+                    .eq([left].into_iter().chain(output.iter().copied()).chain([34])));
+            }
+            book.reverse_all();
+            assert_eq!(book.shape, [3, 2]);
+            for (i, glyph) in seed.into_iter().enumerate() {
+                assert_eq!(book.get(&[i / 2, i % 2]), glyph);
+            }
+        }
+    }
+}
+
+#[test]
 fn synthesized_glyph_can_be_copied_and_trigger_growth() {
     let mut seed = vec![34u64; 16];
     seed[11] = 1126;

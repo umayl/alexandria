@@ -400,6 +400,8 @@ Six tests copy a bit onto two wires. Eight implement NAND. Both use fresh false 
 
 **The circuit is finite.** Each test occupies a seed row. This gives a way to compose gates, not a way to manufacture and reuse an unbounded instruction stream.
 
+**A loop can exit on its own output.** In the [right-edge experiment](examples/folio_squares.rs), start with rows `[1, 50]` and `[x, 63000]`. The writer inserts immediately before itself. It reads the last output as its new left neighbor, and its equality test passes once that neighbor has valence zero. With `x = 41` it writes `63547, 64553, 65559, 63440`; with `x = 43` it writes `63549, 64555`. A third row `[10, 34]` reads either word in order and halts. Change `10` to `33` and the first word triggers repeated insertions during the test while the second still passes. The loop reuses one instruction, but the valence advances by one modulo five: this is a bounded countdown.
+
 #### IV.H.4. What remains open
 
 There is a separate limitation on counters built from *persistent seed markers*. [`Universal.lean`](proofs/Universal.lean) proves that insertion never decreases the distance between two seed cells along an axis, nor the distance from a seed cell to that axis's far boundary. Thus the rows below one such marker, or the spacing between two of them, cannot be incremented and decremented as ordinary counters. This does not rule out encodings using newly inserted cells, other geometric relationships, or a different simulation altogether.
